@@ -1,0 +1,72 @@
+:root {
+  font-family: "Atkinson Hyperlegible Next", "Segoe UI", system-ui, sans-serif;
+  color: #142b2a;
+  background: #f5f8f6;
+  line-height: 1.55;
+  --accent: #145a50;
+  --border: #cad8d2;
+}
+
+* { box-sizing: border-box; }
+
+body { margin: 0; }
+
+a { color: var(--accent); }
+
+:focus-visible {
+  outline: 3px solid #126f9c;
+  outline-offset: 4px;
+}
+
+.container {
+  width: min(100% - 2rem, 65rem);
+  margin-inline: auto;
+}
+
+.site-header {
+  background: #fff;
+  border-block-end: 1px solid var(--border);
+  padding-block: 1rem;
+}
+
+.wordmark {
+  color: inherit;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.main-content { padding-block: clamp(2rem, 7vw, 5rem); }
+
+h1 {
+  font-size: clamp(2rem, 5vw, 3.5rem);
+  line-height: 1.12;
+  margin: 0 0 2rem;
+}
+
+.status-panel {
+  max-width: 37rem;
+  padding: clamp(1.25rem, 4vw, 2rem);
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+}
+
+h2 { margin: 0; font-size: 1.25rem; }
+
+button {
+  min-height: 2.75rem;
+  padding: 0.5rem 1rem;
+  border: 0;
+  border-radius: 0.5rem;
+  font: inherit;
+  font-weight: 600;
+  background: var(--accent);
+  color: #fff;
+  cursor: pointer;
+}
+
+button:disabled {
+  background: #e0eae6;
+  color: #3e5551;
+  cursor: wait;
+}

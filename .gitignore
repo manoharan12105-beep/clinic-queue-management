@@ -1,0 +1,31 @@
+# Build and dependency outputs
+target/
+.gradle/
+*.class
+*.jar
+!.mvn/wrapper/maven-wrapper.jar
+dependency-reduced-pom.xml
+pom.xml.versionsBackup
+node_modules/
+dist/
+coverage/
+.vite/
+
+# Local configuration and logs
+.env
+.env.*
+!.env.example
+*.local
+*.log
+logs/
+
+# IDE and OS metadata
+.idea/
+.vscode/
+*.iml
+.project
+.classpath
+.settings/
+.DS_Store
+Thumbs.db
+Desktop.ini
