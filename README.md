@@ -34,7 +34,7 @@ $env:SPRING_PROFILES_ACTIVE = 'local'
 
 On macOS or Linux, run `sh ./mvnw verify` and `SPRING_PROFILES_ACTIVE=local sh ./mvnw spring-boot:run` from `backend/`. The local profile reads the root `.env` from that working directory. It binds the backend to loopback and allows the default Vite loopback origins. Change `SERVER_PORT` or `CLINIC_DB_URL` with environment variables as needed.
 
-`GET http://127.0.0.1:8080/api/health` returns 200 and `{"status":"UP"}` after a successful PostgreSQL query. It returns 503 with a generic error if the query fails. Staff authenticate through `POST /api/auth/login`. Hibernate schema changes and SQL initialization are disabled.
+`GET http://127.0.0.1:8080/api/health` returns 200 and `{"status":"UP"}` after a successful PostgreSQL query. It returns 503 with a generic error if the query fails. Staff authenticate through `POST /api/auth/login`. See the [queue API](docs/queue-api.md) for Front Desk registration and doctor workflows. Hibernate schema changes and SQL initialization are disabled.
 
 Outside the local profile, supply `CLINIC_DB_URL`, `CLINIC_DB_USER` and `CLINIC_DB_PASSWORD` through the process environment. CORS defaults to an empty allowlist. Set `CLINIC_CORS_ORIGINS` to a comma-separated list of explicit origins only if the frontend is served separately. `LOG_LEVEL` defaults to `INFO`.
 

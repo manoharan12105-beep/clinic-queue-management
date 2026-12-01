@@ -22,7 +22,7 @@ Send JSON with `login` and `password` to `POST /api/auth/login`. Logins match ex
 | 403 | `FORBIDDEN` for an authenticated request without route access |
 | 503 | `DATABASE_UNAVAILABLE` if account lookup or the health query fails |
 
-The response error DTO contains `code` and `message`. Anonymous access is limited to `POST /api/auth/login` and `GET /api/health`. Queue and registration handlers are implemented in later phases. The public display is gated on the clinic's eligibility decision.
+The response error DTO contains `code` and `message`. Anonymous access is limited to `POST /api/auth/login` and `GET /api/health`. The [queue API](queue-api.md) defines the protected staff workflows. The public display is gated on the clinic's eligibility decision.
 
 ## Account checks and revocation
 
@@ -40,4 +40,4 @@ $env:MAVEN_OPTS = "$env:MAVEN_OPTS -Duser.timezone=UTC"
 .\mvnw.cmd -B verify
 ```
 
-The suite creates synthetic accounts and temporarily removes database access from the test runtime role to verify failure handling. Use a fresh container for another run. Without the test URL, Maven reports this suite as skipped.
+The suites create synthetic accounts and visits and temporarily remove selected test runtime privileges to verify failure and rollback handling. Use a fresh container for another run. Without the test URL, Maven reports these database integration suites as skipped.

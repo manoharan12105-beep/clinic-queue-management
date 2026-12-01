@@ -29,6 +29,8 @@ Paths below are relative to `/api`. Use constructor injection, Bean Validation a
 
 Phase 4 implements staff login and role checks for the documented staff routes. Each protected request verifies the JWT and compares its immutable account ID, role and doctor association with the current staff account. See [staff authentication](staff-authentication.md) for the issued claims, error contract and revocation behavior.
 
+Phase 5 implements the six staff queue routes using the existing staff datasource and Spring JDBC for PostgreSQL allocation and row locks. The [queue API](queue-api.md) specifies response fields, conflict codes and the temporary safeguard for earlier unfinished visits.
+
 | Method and path | Caller | Inputs and result |
 | --- | --- | --- |
 | POST /auth/login | Anonymous | Staff login and password → access token and role; generic failure on invalid credentials. |

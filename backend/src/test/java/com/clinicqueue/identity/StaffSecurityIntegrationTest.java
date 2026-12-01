@@ -13,7 +13,10 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.security.SecureRandom;
 import java.sql.DriverManager;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -24,15 +27,14 @@ import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestComponent;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.context.annotation.Primary;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -45,7 +47,7 @@ import tools.jackson.databind.ObjectMapper;
     "spring.datasource.password=disposable-test",
     "clinic.cors.allowed-origins=http://localhost:5173"
 })
-@Import(StaffSecurityIntegrationTest.ProtectedRoutes.class)
+@Import(StaffSecurityIntegrationTest.TestTimeConfiguration.class)
 @EnabledIfEnvironmentVariable(named = "CLINIC_AUTH_TEST_DB_URL",
     matches = "jdbc:postgresql://127\\.0\\.0\\.1:[0-9]+/clinic_auth_verify")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
@@ -56,6 +58,7 @@ class StaffSecurityIntegrationTest {
   private static final String PASSWORD = "é".repeat(36);
   private static final String DATABASE_URL = System.getenv("CLINIC_AUTH_TEST_DB_URL");
   private static final byte[] KEY = new SecureRandom().generateSeed(32);
+  private static final Instant QUEUE_TIME = Instant.parse("2099-12-01T09:00:00Z");
 
   @Autowired
   private ObjectMapper json;
@@ -87,6 +90,17 @@ class StaffSecurityIntegrationTest {
     staffA = addAccount("doctor-a", "DOCTOR", doctorA);
     addAccount("doctor-b", "DOCTOR", doctorB);
     frontDesk = addAccount("desk", "FRONT_DESK", null);
+    var registeredAt = QUEUE_TIME.atOffset(ZoneOffset.UTC);
+    var date = registeredAt.atZoneSameInstant(ZoneId.of("Asia/Kolkata")).toLocalDate();
+    for (long doctorId : List.of(doctorA, doctorB, spareDoctor)) {
+      update("INSERT INTO clinic_private.queue_day VALUES (?,?,1)", doctorId, date);
+      long visitId = insert("""
+          INSERT INTO clinic_private.visit (doctor_id, clinic_date, queue_number, state, registered_at)
+          VALUES (?,?,1,'WAITING',?) RETURNING id
+          """, doctorId, date, registeredAt);
+      update("INSERT INTO clinic_private.visit_details VALUES (?,?,20,'+000')",
+          visitId, "Synthetic patient for doctor " + doctorId);
+    }
   }
 
   @Test
@@ -244,7 +258,9 @@ class StaffSecurityIntegrationTest {
 
   private void assertDoctor(HttpResponse<String> response, long id) {
     assertThat(response.statusCode()).isEqualTo(200);
-    assertThat(json.readTree(response.body()).get("doctorId").longValue()).isEqualTo(id);
+    var waiting = json.readTree(response.body()).get("waiting");
+    assertThat(waiting.size()).isEqualTo(1);
+    assertThat(waiting.get(0).get("patientName").stringValue()).isEqualTo("Synthetic patient for doctor " + id);
   }
 
   private void invalidClaim(String name, Object value) throws Exception {
@@ -332,17 +348,12 @@ class StaffSecurityIntegrationTest {
     }
   }
 
-  @TestComponent
-  @RestController
-  static class ProtectedRoutes {
-    @GetMapping(DOCTOR)
-    Map<String, Long> doctor(@AuthenticationPrincipal StaffPrincipal staff) {
-      return Map.of("doctorId", staff.doctorId());
-    }
-
-    @GetMapping(FRONT_DESK)
-    Map<String, Long> frontDesk(@AuthenticationPrincipal StaffPrincipal staff) {
-      return Map.of("accountId", staff.accountId());
+  @TestConfiguration
+  static class TestTimeConfiguration {
+    @Bean
+    @Primary
+    Clock fixedQueueClock() {
+      return Clock.fixed(QUEUE_TIME, ZoneOffset.UTC);
     }
   }
 }
