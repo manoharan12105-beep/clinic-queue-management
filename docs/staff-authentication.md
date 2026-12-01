@@ -22,7 +22,7 @@ Send JSON with `login` and `password` to `POST /api/auth/login`. Logins match ex
 | 403 | `FORBIDDEN` for an authenticated request without route access |
 | 503 | `DATABASE_UNAVAILABLE` if account lookup or the health query fails |
 
-The response error DTO contains `code` and `message`. Anonymous access is limited to `POST /api/auth/login` and `GET /api/health`. The [queue API](queue-api.md) defines the protected staff workflows. The public display is gated on the clinic's eligibility decision.
+The response error DTO contains `code` and `message`. Anonymous access is limited to `POST /api/auth/login`, `GET /api/health` and `GET /api/public/queue`. See the [staff queue API](queue-api.md) and [public queue API](public-queue-api.md).
 
 ## Account checks and revocation
 
@@ -32,7 +32,7 @@ A role change, doctor reassignment or account deletion leaves the signature of a
 
 ## PostgreSQL integration suite
 
-Use a fresh disposable PostgreSQL 17 container with database name `clinic_auth_verify`, the standard `postgres` administrator, and a random loopback port. For this test only, use the disposable container's trust authentication as in the [database verification setup](database-setup.md). Run bootstrap and Flyway V1 and V2 against that database. From `backend`, run:
+Use a fresh disposable PostgreSQL 17 container with database name `clinic_auth_verify`, the standard `postgres` administrator, and a random loopback port. For these staff tests only, use the disposable container's trust authentication as in the [database verification setup](database-setup.md). Run bootstrap and Flyway through at least V2 against that database. From `backend`, run:
 
 ```powershell
 $env:CLINIC_AUTH_TEST_DB_URL = 'jdbc:postgresql://127.0.0.1:<port>/clinic_auth_verify'

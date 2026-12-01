@@ -16,11 +16,18 @@ At the interactive psql prompt, run `\password clinic_migrator` and `\password c
 
 Bootstrap removes the database's default PUBLIC privileges, including CONNECT and TEMPORARY, and removes PUBLIC access to the shared `public` schema. The new roles have no memberships and runtime access is granted explicitly. The migration role owns the migration history and the schemas it creates. Its defaults remove PUBLIC access to newly created functions and types. PostgreSQL's default grants for new tables and sequences give PUBLIC no access. Audit explicit grants, role memberships, ownership and default ACLs whenever provisioning or schema ownership changes.
 
-The staff role can read the private workflow tables, create registrations, advance counters and update lifecycle columns. PostgreSQL requires UPDATE on at least one doctor column to lock the doctor row, so V2 grants UPDATE on `display_label` for this purpose. Administer doctor and staff account creation with a privileged provisioning process. The view owner has operational column reads only. The reserved display reader has no login or access until the clinic approves the cross-midnight policy.
+The staff role can read the private workflow tables, create registrations, advance counters and update lifecycle columns. PostgreSQL requires UPDATE on at least one doctor column to lock the doctor row, so V2 grants UPDATE on `display_label` for this purpose. Administer doctor and staff account creation with a privileged provisioning process. The display view owner has operational column reads. The display reader login starts disabled.
 
 ## Apply and inspect migrations
 
-In a separate PowerShell session, set `FLYWAY_URL`, `FLYWAY_USER=clinic_migrator` and `FLYWAY_PASSWORD` in the process environment. Use the same database and port that the backend will connect to. From the repository root:
+In a separate PowerShell session, set `FLYWAY_URL`, `FLYWAY_USER=clinic_migrator` and `FLYWAY_PASSWORD` in the process environment. Use the same database and port that the backend will connect to. When V3 is pending, run the preparation script as the provisioning administrator from the repository root:
+
+```powershell
+Get-Content backend/database/prepare-display-migration.sql |
+  docker compose exec -T postgres sh -c 'psql -X -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+```
+
+Apply the pending migrations from the repository root:
 
 ```powershell
 Set-Location backend
@@ -31,7 +38,14 @@ $env:MAVEN_OPTS = "$env:MAVEN_OPTS -Duser.timezone=UTC"
 Remove-Item Env:FLYWAY_PASSWORD
 ```
 
-On macOS or Linux, use `export MAVEN_OPTS="$MAVEN_OPTS -Duser.timezone=UTC"`, run `sh ./mvnw` and clear the password with `unset FLYWAY_PASSWORD`. UTC prevents the JDBC driver from sending a workstation-specific timezone alias and leaves clinic date calculation in `Asia/Kolkata`. Flyway records V1 and V2 in `clinic_migrations.flyway_schema_history`. Hibernate and Spring SQL initialization remain disabled. Flyway runs independently of Spring startup. Apply changes first to a disposable PostgreSQL 17 database, then use new migrations for changes to any installed version.
+After the migration attempt, including on failure, run the cleanup script as the same provisioning administrator. It revokes the temporary role membership and checks the effective absence of both the membership path and schema CREATE privilege.
+
+```powershell
+Get-Content backend/database/finish-display-migration.sql |
+  docker compose exec -T postgres sh -c 'psql -X -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+```
+
+On macOS or Linux, use `export MAVEN_OPTS="$MAVEN_OPTS -Duser.timezone=UTC"`, run `sh ./mvnw` and clear the password with `unset FLYWAY_PASSWORD`. UTC prevents the JDBC driver from sending a workstation-specific timezone alias. Flyway records applied versions in `clinic_migrations.flyway_schema_history` and runs independently of Spring startup. Apply changes first to a disposable PostgreSQL 17 database and use new migrations for changes to any installed version. See the [public queue API](public-queue-api.md) for separate reader activation.
 
 ## Verify the database foundation
 
@@ -46,10 +60,10 @@ $env:FLYWAY_URL = "jdbc:postgresql://127.0.0.1:$clinicTestPort/clinic_verify"
 $env:FLYWAY_USER = 'clinic_migrator'
 $env:MAVEN_OPTS = "$env:MAVEN_OPTS -Duser.timezone=UTC"
 Push-Location backend
-.\mvnw.cmd -B flyway:migrate flyway:validate flyway:migrate flyway:info verify
+.\mvnw.cmd -B "-Dflyway.target=2" flyway:migrate flyway:validate flyway:migrate flyway:info verify
 Pop-Location
 Get-Content backend/database/verify.sh | docker exec -i clinic-phase3-test sh -c "tr -d '\r' | sh"
 docker stop clinic-phase3-test
 ```
 
-Wait for readiness before bootstrapping. The verification covers both counter races, registration rollback, the clinic midnight boundary, doctor-scoped SQL, lifecycle history, and the effective grants of the prepared database roles. Public board projection and reader-to-view access can be exercised after Q2 is resolved. Authentication-to-doctor ownership is verified with the future staff workflows.
+Wait for readiness before bootstrapping. This historical Phase 3 check targets V2 where the display login is still reserved. It covers counter races, registration rollback, the clinic midnight boundary, doctor-scoped SQL, lifecycle history, and effective grants. The [public queue API](public-queue-api.md) describes the V3 integration checks.

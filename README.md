@@ -40,6 +40,8 @@ Outside the local profile, supply `CLINIC_DB_URL`, `CLINIC_DB_USER` and `CLINIC_
 
 Set `CLINIC_JWT_SECRET_BASE64` in the local `.env` or the backend process environment before startup. See [staff authentication](docs/staff-authentication.md) for key setup, account provisioning and API verification.
 
+The [public queue API](docs/public-queue-api.md) uses a dedicated display database login. Set `CLINIC_DISPLAY_DB_URL` and `CLINIC_DISPLAY_DB_PASSWORD` after the reader is provisioned. With either setting absent, the public route returns a safe 503 and staff routes can start.
+
 The backend JVM uses UTC for consistent JDBC startup across workstations. The confirmed clinic timezone for business dates, queue allocation and clinic-local display is `Asia/Kolkata` (UTC+05:30). The application design calls for one configurable timezone setting. End-of-day handling for unfinished visits remains open. [Clinic time policy](docs/requirements.md#confirmed-clinic-time-policy-q1)
 
 ### Frontend

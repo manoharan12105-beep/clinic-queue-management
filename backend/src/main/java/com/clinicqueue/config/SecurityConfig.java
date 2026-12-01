@@ -37,6 +37,7 @@ class SecurityConfig {
 
     UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
     source.registerCorsConfiguration("/api/health", cors(origins, "GET", List.of()));
+    source.registerCorsConfiguration("/api/public/queue", cors(origins, "GET", List.of("Authorization")));
     source.registerCorsConfiguration("/api/auth/login", cors(origins, "POST", List.of("Content-Type")));
     source.registerCorsConfiguration("/api/front-desk/doctors", cors(origins, "GET", List.of("Authorization")));
     source.registerCorsConfiguration("/api/front-desk/visits",
@@ -49,6 +50,7 @@ class SecurityConfig {
 
     var paths = PathPatternRequestMatcher.withDefaults();
     var health = paths.matcher(HttpMethod.GET, "/api/health");
+    var publicQueue = paths.matcher(HttpMethod.GET, "/api/public/queue");
     var login = paths.matcher(HttpMethod.POST, "/api/auth/login");
     var bearerTokens = new DefaultBearerTokenResolver();
     AuthenticationEntryPoint unauthorized = (request, response, failure) -> {
@@ -68,7 +70,7 @@ class SecurityConfig {
         .requestCache(AbstractHttpConfigurer::disable)
         .logout(AbstractHttpConfigurer::disable)
         .oauth2ResourceServer(config -> config
-            .bearerTokenResolver(request -> health.matches(request) || login.matches(request)
+            .bearerTokenResolver(request -> health.matches(request) || login.matches(request) || publicQueue.matches(request)
                 ? null : bearerTokens.resolve(request))
             .authenticationEntryPoint(unauthorized)
             .jwt(jwt -> jwt.jwtAuthenticationConverter(staffAuthentication)))
@@ -77,7 +79,7 @@ class SecurityConfig {
             .accessDeniedHandler((request, response, failure) ->
                 writeError(json, response, 403, new ApiError("FORBIDDEN", "Access is denied."))))
         .authorizeHttpRequests(config -> config
-            .requestMatchers(health, login).permitAll()
+            .requestMatchers(health, login, publicQueue).permitAll()
             .requestMatchers(HttpMethod.GET, "/api/front-desk/doctors", "/api/front-desk/visits/today")
                 .hasRole("FRONT_DESK")
             .requestMatchers(HttpMethod.POST, "/api/front-desk/visits").hasRole("FRONT_DESK")

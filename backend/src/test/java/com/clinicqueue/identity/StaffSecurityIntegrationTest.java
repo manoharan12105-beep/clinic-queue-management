@@ -45,6 +45,8 @@ import tools.jackson.databind.ObjectMapper;
     "server.address=127.0.0.1",
     "spring.datasource.username=clinic_app",
     "spring.datasource.password=disposable-test",
+    "clinic.display.jdbc-url=",
+    "clinic.display.password=",
     "clinic.cors.allowed-origins=http://localhost:5173"
 })
 @Import(StaffSecurityIntegrationTest.TestTimeConfiguration.class)
@@ -232,6 +234,9 @@ class StaffSecurityIntegrationTest {
     var healthy = send("/api/health", "malformed", null);
     assertThat(healthy.statusCode()).isEqualTo(200);
     assertThat(healthy.body()).isEqualTo("{\"status\":\"UP\"}");
+    var unconfiguredBoard = send("/api/public/queue", null, null);
+    error(unconfiguredBoard, 503, "DISPLAY_UNAVAILABLE");
+    assertThat(unconfiguredBoard.headers().firstValue("Cache-Control")).contains("no-store");
     String desk = token("desk");
     update("REVOKE CONNECT ON DATABASE clinic_auth_verify FROM clinic_app");
     try {

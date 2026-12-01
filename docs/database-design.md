@@ -1,6 +1,6 @@
 # PostgreSQL database design
 
-**Status.** Phase 3 implements the private schema, lifecycle protections and database role foundation. The public board and its reader grant depend on Q2. The [requirements register](requirements.md) confirms Asia/Kolkata as the clinic timezone and keeps end-of-day handling open. See the [database setup](database-setup.md) for migration commands and role provisioning.
+**Status.** Phase 3 implements the private schema, lifecycle protections and database role foundation. Phase 6 adds the read-only public view with a temporary safeguard while Q2 remains open. See the [database setup](database-setup.md) for migration commands and role provisioning.
 
 ```mermaid
 erDiagram
@@ -38,16 +38,16 @@ Registration date stays attached to the original event. Today's registration rep
 
 ## Public view and effective database privileges
 
-Phase 3 reserves `display_reader` with NOLOGIN and no database or schema grants. The view, its ownership assignment and reader access are future work gated on the approved eligibility policy. The view owner already has column-limited operational reads and lacks access to patient details, staff credentials and migration history.
+Bootstrap reserves `display_reader` with NOLOGIN. V3 gives it schema USAGE and view SELECT. An administrator activates the login separately. The view owner has column-limited operational reads and lacks access to patient details, staff credentials and migration history.
 
 | Principal | Ownership and grants |
 | --- | --- |
-| Schema/migration owner | Creates the private and display schemas, tables, privileges and view. Its credentials are unavailable to runtime pools. |
+| Schema/migration owner | Owns the private and display schemas and migration history. V3 temporarily assumes the view owner's role to create the public view. Migration credentials are unavailable to runtime pools. |
 | Staff runtime login | Receives only the table, column and sequence privileges needed by staff services. Owns no schema or view. |
 | Display view owner | Dedicated NOLOGIN role owns the view, with private schema USAGE and SELECT on just the doctor identification and operational visit columns required by its query. No access to visit_details, staff_account or patient data. |
 | display_reader | Separate LOGIN. Grant database CONNECT, display schema USAGE and SELECT on display.queue_board only for application data. No private schema access, ownership, CREATE, write grants, elevated attributes or membership allowing elevation to staff, view-owner or migration roles. |
 
-The view uses PostgreSQL's default owner-checked base-table permissions. Give the reader access to the view while withholding access to the underlying relations. Build the view from doctor and visit with an explicit select list. Start from doctor to preserve empty queues. For each doctor select the current number and an ordered collection of at most three eligible WAITING numbers. Expose only doctor ID, public label, nullable current number and upcoming numbers. The view's date eligibility must follow the centrally configured clinic calendar and the eventual Q2 decision. [PostgreSQL CREATE VIEW](https://www.postgresql.org/docs/current/sql-createview.html)
+The view uses owner-checked base-table permissions and a security barrier. It projects doctor ID, public label, nullable current number and up to three ordered waiting numbers. The SQL date uses the confirmed `Asia/Kolkata` zone and the statement clock. If any doctor has an earlier-date unfinished visit, the view returns null queue numbers for every row. For an eligible doctor with no waiting patients, the array is empty. [Public queue API](public-queue-api.md) · [PostgreSQL 17 CREATE VIEW](https://www.postgresql.org/docs/17/sql-createview.html)
 
 Audit effective privileges including PUBLIC, inherited memberships, callable privileged routines and default grants for future objects. Revoke broad application schema, table and routine grants and CREATE in shared schemas from PUBLIC as needed. Keep the reader's search path restricted to trusted schemas and qualify application object names. Use separate credentials from connection creation onward. The [architecture blueprint](architecture.md) specifies Spring wiring and failure behavior.
 

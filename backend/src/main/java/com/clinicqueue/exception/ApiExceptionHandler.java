@@ -1,5 +1,6 @@
 package com.clinicqueue.exception;
 
+import com.clinicqueue.display.DisplayFailure;
 import com.clinicqueue.queue.QueueFailure;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
@@ -33,5 +34,10 @@ class ApiExceptionHandler {
   @ExceptionHandler(QueueFailure.class)
   ResponseEntity<ApiError> queueFailure(QueueFailure failure) {
     return new ApiError(failure.code(), failure.getMessage()).response(failure.status());
+  }
+
+  @ExceptionHandler(DisplayFailure.class)
+  ResponseEntity<ApiError> displayFailure(DisplayFailure failure) {
+    return failure.error().response(failure.status());
   }
 }
