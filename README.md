@@ -8,7 +8,7 @@ Prerequisites are Java 21, Node.js 22.12 or newer, npm and a running Docker Engi
 
 ### PostgreSQL
 
-From the project root, copy `.env.example` to `.env`. Set `POSTGRES_DB`, `POSTGRES_USER` and `POSTGRES_PASSWORD` to values dedicated to your local database. Use simple names for the database and user and a strong alphanumeric password so Compose and Java properties read the same values. The default database port is 5432. Add `POSTGRES_PORT` to `.env` if you need another port. Keep the populated file local.
+From the project root, copy `.env.example` to `.env`. Set `POSTGRES_DB`, `POSTGRES_USER` and `POSTGRES_PASSWORD` for local database initialization. Set `CLINIC_DB_USER=clinic_app` and choose a separate strong `CLINIC_DB_PASSWORD` for the backend. Use simple database and administrator names. The default database port is 5432. Add `POSTGRES_PORT` to `.env` if you need another port. Keep the populated file local.
 
 ```powershell
 Copy-Item .env.example .env
@@ -18,6 +18,8 @@ docker compose ps
 ```
 
 PostgreSQL listens on loopback and stores data in the Compose volume. Its initialization variables apply when that volume is first created. Use `docker compose down` to stop it while preserving data.
+
+Run the [database setup and migration steps](docs/database-setup.md) before starting the backend. The database administrator provisions the roles once, and Flyway applies the versioned schema using a dedicated migration login.
 
 ### Backend
 
@@ -34,7 +36,7 @@ On macOS or Linux, run `sh ./mvnw verify` and `SPRING_PROFILES_ACTIVE=local sh .
 
 `GET http://127.0.0.1:8080/api/health` returns 200 and `{"status":"UP"}` after a successful PostgreSQL query. It returns 503 with a generic error if the query fails. This foundation permits only the health read. Hibernate schema changes and SQL initialization are disabled.
 
-Outside the local profile, supply `CLINIC_DB_URL`, `POSTGRES_USER` and `POSTGRES_PASSWORD` through the process environment. CORS defaults to an empty allowlist. Set `CLINIC_CORS_ORIGINS` to a comma-separated list of explicit origins only if the frontend is served separately. `LOG_LEVEL` defaults to `INFO`.
+Outside the local profile, supply `CLINIC_DB_URL`, `CLINIC_DB_USER` and `CLINIC_DB_PASSWORD` through the process environment. CORS defaults to an empty allowlist. Set `CLINIC_CORS_ORIGINS` to a comma-separated list of explicit origins only if the frontend is served separately. `LOG_LEVEL` defaults to `INFO`.
 
 The backend JVM uses UTC for consistent JDBC startup across workstations. The confirmed clinic timezone for business dates, queue allocation and clinic-local display is `Asia/Kolkata` (UTC+05:30). The application design calls for one configurable timezone setting. End-of-day handling for unfinished visits remains open. [Clinic time policy](docs/requirements.md#confirmed-clinic-time-policy-q1)
 
