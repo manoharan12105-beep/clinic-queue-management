@@ -34,9 +34,11 @@ $env:SPRING_PROFILES_ACTIVE = 'local'
 
 On macOS or Linux, run `sh ./mvnw verify` and `SPRING_PROFILES_ACTIVE=local sh ./mvnw spring-boot:run` from `backend/`. The local profile reads the root `.env` from that working directory. It binds the backend to loopback and allows the default Vite loopback origins. Change `SERVER_PORT` or `CLINIC_DB_URL` with environment variables as needed.
 
-`GET http://127.0.0.1:8080/api/health` returns 200 and `{"status":"UP"}` after a successful PostgreSQL query. It returns 503 with a generic error if the query fails. This foundation permits only the health read. Hibernate schema changes and SQL initialization are disabled.
+`GET http://127.0.0.1:8080/api/health` returns 200 and `{"status":"UP"}` after a successful PostgreSQL query. It returns 503 with a generic error if the query fails. Staff authenticate through `POST /api/auth/login`. Hibernate schema changes and SQL initialization are disabled.
 
 Outside the local profile, supply `CLINIC_DB_URL`, `CLINIC_DB_USER` and `CLINIC_DB_PASSWORD` through the process environment. CORS defaults to an empty allowlist. Set `CLINIC_CORS_ORIGINS` to a comma-separated list of explicit origins only if the frontend is served separately. `LOG_LEVEL` defaults to `INFO`.
+
+Set `CLINIC_JWT_SECRET_BASE64` in the local `.env` or the backend process environment before startup. See [staff authentication](docs/staff-authentication.md) for key setup, account provisioning and API verification.
 
 The backend JVM uses UTC for consistent JDBC startup across workstations. The confirmed clinic timezone for business dates, queue allocation and clinic-local display is `Asia/Kolkata` (UTC+05:30). The application design calls for one configurable timezone setting. End-of-day handling for unfinished visits remains open. [Clinic time policy](docs/requirements.md#confirmed-clinic-time-policy-q1)
 

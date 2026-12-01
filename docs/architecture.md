@@ -27,6 +27,8 @@ Organize controllers, request/response DTOs, services, repositories and entities
 
 Paths below are relative to `/api`. Use constructor injection, Bean Validation and explicit response DTOs. Derive dates and event times on the server.
 
+Phase 4 implements staff login and role checks for the documented staff routes. Each protected request verifies the JWT and compares its immutable account ID, role and doctor association with the current staff account. See [staff authentication](staff-authentication.md) for the issued claims, error contract and revocation behavior.
+
 | Method and path | Caller | Inputs and result |
 | --- | --- | --- |
 | POST /auth/login | Anonymous | Staff login and password → access token and role; generic failure on invalid credentials. |
