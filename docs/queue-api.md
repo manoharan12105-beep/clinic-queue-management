@@ -18,6 +18,10 @@ Example registration body with synthetic patient information:
 
 Use the ID returned by the doctor list. The body accepts exactly these four fields. Name and mobile are nonblank strings, age is a nonnegative integer and doctor ID is a positive integer. The server assigns the queue number and clinic date. Registration, counter allocation and patient details commit in one transaction. After an ambiguous timeout, consult today's list before resubmitting because another submission can create a separate visit.
 
+The Front Desk registration form shows the queue number, doctor, waiting status, clinic date and registration time after a confirmed `201`. For local or deployed builds, `VITE_CLINIC_TIMEZONE` controls the browser's time display and defaults to `Asia/Kolkata`. Keep it aligned with the backend's `clinic.timezone`. After a lost response, the form preserves the draft and lets staff refresh today's list before deciding whether to submit again.
+
+The daily list displays the server's clinic date and registration order. It refreshes on entry, after successful registration, when the tab becomes visible, at clinic midnight, and on request. While visible, it starts the next timed refresh 15 seconds after the last read settles. Set `VITE_DAILY_VISITS_REFRESH_MS` at build time to change this interval. If a refresh fails, the browser retains the last successful current-day snapshot and labels it stale. At clinic midnight it hides the previous day's snapshot while awaiting the new day.
+
 ## Doctor
 
 | Request | Success response |

@@ -1,0 +1,185 @@
+.front-desk-workspace,
+.registration-content,
+.registration-fields {
+  display: grid;
+  gap: 1rem;
+}
+
+.registration-content { margin-block-start: 1.25rem; }
+.registration-content:not(.has-confirmation) { row-gap: 0; }
+
+.registration-form { min-width: 0; }
+
+.registration-fields {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.registration-fields .form-field { align-content: start; }
+
+.registration-fields p { margin: 0; }
+.registration-fields .field-error { color: var(--error); }
+.registration-fields .button-secondary { margin-block-start: 0.5rem; }
+
+.registration-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin-block-start: 1rem;
+}
+
+.register-button:disabled { cursor: default; }
+.registration-form:has(fieldset:disabled) .register-button { cursor: wait; }
+
+.registration-problem {
+  margin-block-start: 1rem;
+  padding: 0.75rem;
+  border: 1px solid #d9a8aa;
+  border-radius: 0.5rem;
+  background: #fcf1f1;
+}
+
+.registration-problem p { margin: 0; color: var(--error); }
+
+.registration-confirmation {
+  padding: 1rem;
+  border: 1px solid #b2d4c6;
+  border-radius: 0.75rem;
+  background: #edf7f2;
+  overflow-wrap: anywhere;
+}
+
+.registration-confirmation h3 { margin: 0 0 0.75rem; }
+.registration-confirmation .queue-number-label { margin: 0; }
+
+.queue-number {
+  display: block;
+  color: var(--accent);
+  font-size: clamp(2.25rem, 6vw, 3.25rem);
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.confirmation-details {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.75rem 0 0;
+}
+
+.confirmation-details div {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr);
+  gap: 0.5rem;
+}
+
+.confirmation-details dt { color: var(--muted); }
+.confirmation-details dd { margin: 0; font-weight: 600; }
+
+.visits-heading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.75rem 1rem;
+}
+
+.workspace-panel .visit-load-error {
+  margin-block-start: 1rem;
+  padding: 0.75rem;
+  border: 1px solid #d9a8aa;
+  border-radius: 0.5rem;
+  background: #fcf1f1;
+  color: var(--error);
+}
+
+.visits-refreshed { font-size: 0.875rem; }
+
+.visits-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin-block: 1rem;
+}
+
+.visits-summary > div {
+  padding: 0.75rem;
+  border-radius: 0.5rem;
+  background: #edf7f2;
+}
+
+.visits-summary dt { font-size: 0.875rem; color: var(--muted); }
+.visits-summary dd { margin: 0; font-size: 1.25rem; font-weight: 700; }
+
+.visits-table { display: none; }
+
+.visit-cards {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.visit-card {
+  min-width: 0;
+  padding: 0.875rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+
+.visit-card dl { display: grid; gap: 0.5rem; margin: 0; }
+.visit-card dl > div { display: grid; grid-template-columns: minmax(0, 7rem) minmax(0, 1fr); gap: 0.5rem; }
+.visit-card dt { color: var(--muted); }
+.visit-card dd { margin: 0; overflow-wrap: anywhere; }
+
+.visit-status {
+  display: inline-block;
+  padding: 0.125rem 0.5rem;
+  border-radius: 0.375rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.visit-status-waiting { background: #fff0cf; color: #674706; }
+.visit-status-called { background: #e3effa; color: #204f76; }
+.visit-status-done { background: #e5f1ec; color: #205048; }
+.visit-event-date { display: block; font-size: 0.875em; color: var(--muted); }
+.visit-pending { color: var(--muted); }
+
+@media (min-width: 36rem) {
+  .registration-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .visits-summary { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+@media (min-width: 58rem) {
+  .visit-cards { display: none; }
+
+  .visits-table {
+    display: table;
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.875rem;
+  }
+
+  .visits-table th,
+  .visits-table td {
+    padding: 0.625rem 0.5rem;
+    border-block-end: 1px solid var(--border);
+    text-align: start;
+    vertical-align: top;
+    overflow-wrap: anywhere;
+  }
+
+  .visits-table th { background: #edf7f2; }
+  .visits-table time { white-space: nowrap; }
+}
+
+@media (min-width: 56rem) {
+  .registration-content.has-confirmation {
+    grid-template-columns: minmax(0, 2fr) minmax(15rem, 1fr);
+    align-items: start;
+  }
+}

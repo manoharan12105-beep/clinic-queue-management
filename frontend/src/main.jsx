@@ -1,11 +1,16 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { RouterProvider } from 'react-router-dom';
-import { router } from './routes/router.jsx';
+import { createBrowserRouter, RouterProvider } from 'react-router-dom';
+import { AuthProvider } from './features/auth/AuthProvider.jsx';
+import { routes } from './routes/router.jsx';
 import './styles/global.css';
+
+const router = createBrowserRouter(routes);
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
-    <RouterProvider router={router} />
+    <AuthProvider>
+      <RouterProvider router={router} />
+    </AuthProvider>
   </StrictMode>,
 );
