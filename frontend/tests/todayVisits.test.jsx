@@ -8,6 +8,7 @@ import { AuthContext } from '../src/features/auth/useAuth.js';
 import { FrontDeskPage } from '../src/pages/FrontDeskPage.jsx';
 import { routes } from '../src/routes/router.jsx';
 import { api } from '../src/services/api.js';
+import { getTodayVisits } from '../src/services/frontDeskApi.js';
 
 const clinicDate = '2026-12-02';
 const doctor = { doctorId: 11, displayLabel: 'Dr. Synthetic' };
@@ -123,6 +124,14 @@ afterEach(() => {
 });
 
 describe('Daily visits display', () => {
+  it('preserves a Java long visit ID in the daily list', async () => {
+    const ordinaryResponse = JSON.stringify({ clinicDate, visits: [visit] });
+    const data = ordinaryResponse.replace('"visitId":100', '"visitId":9223372036854775807');
+    const request = vi.fn().mockResolvedValue({ status: 200, data });
+    const result = await getTodayVisits(request);
+    expect(result.visits[0].visitId).toBe('9223372036854775807');
+  });
+
   it('loads the server date and preserves registration order and all table fields', async () => {
     render(dashboard());
     expect(section().getByRole('status').textContent).toMatch(/Loading today’s registrations/);

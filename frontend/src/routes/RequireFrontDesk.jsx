@@ -1,12 +1,13 @@
-import { Navigate, Outlet } from 'react-router-dom';
+import { Navigate } from 'react-router-dom';
+import { staffWorkspaces } from '../features/auth/staffWorkspaces.js';
 import { useAuth } from '../features/auth/useAuth.js';
+import { RequireStaffRole } from './RequireStaffRole.jsx';
 
 export function SessionRedirect() {
   const { role } = useAuth();
-  return <Navigate to={role === 'FRONT_DESK' ? '/front-desk' : '/login'} replace />;
+  return <Navigate to={staffWorkspaces[role]?.path || '/login'} replace />;
 }
 
 export function RequireFrontDesk() {
-  const { role } = useAuth();
-  return role === 'FRONT_DESK' ? <Outlet /> : <Navigate to="/login" replace />;
+  return <RequireStaffRole requiredRole="FRONT_DESK" />;
 }

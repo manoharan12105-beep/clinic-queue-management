@@ -105,8 +105,8 @@ describe('Front Desk sign-in', () => {
     expect(request.url).toBe('/auth/login');
     expect(JSON.parse(request.data)).toEqual(credentials);
     expect(request.headers.has('Authorization')).toBe(false);
-    expect(router.state.location.pathname).toBe('/front-desk');
     expect(await screen.findByRole('heading', { name: 'Welcome to the Front Desk' })).toBeTruthy();
+    expect(router.state.location.pathname).toBe('/front-desk');
     expect(screen.getByText('Front Desk')).toBeTruthy();
     expect(screen.getByRole('region', { name: 'Patient registration' })).toBeTruthy();
     expect(screen.getByRole('region', { name: 'Today’s registrations' })).toBeTruthy();

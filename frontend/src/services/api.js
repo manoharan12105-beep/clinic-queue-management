@@ -6,15 +6,24 @@ export const api = axios.create({
   timeout: 5000,
 });
 
-const frontDeskRoutes = {
-  '/front-desk/doctors': 'GET',
-  '/front-desk/visits': 'POST',
-  '/front-desk/visits/today': 'GET',
+const staffRoutes = {
+  FRONT_DESK: {
+    '/front-desk/doctors': 'GET',
+    '/front-desk/visits': 'POST',
+    '/front-desk/visits/today': 'GET',
+  },
+  DOCTOR: {
+    '/doctor/queue': 'GET',
+    '/doctor/queue/call-next': 'POST',
+  },
 };
 
-export function requestWithStaffToken(method, path, token, { data, signal }) {
-  if (!Object.hasOwn(frontDeskRoutes, path) || frontDeskRoutes[path] !== method) {
-    throw new Error('Unknown Front Desk API operation.');
+export function requestWithStaffToken(role, method, path, token, { data, signal }) {
+  const routes = staffRoutes[role];
+  const doctorDone = role === 'DOCTOR' && method === 'POST' &&
+    /^\/doctor\/queue\/current\/[1-9][0-9]{0,18}\/done$/.test(path);
+  if (!doctorDone && (!routes || !Object.hasOwn(routes, path) || routes[path] !== method)) {
+    throw new Error('Unknown protected staff API operation.');
   }
 
   return api.request({
@@ -22,6 +31,7 @@ export function requestWithStaffToken(method, path, token, { data, signal }) {
     url: path,
     data,
     signal,
+    ...((role === 'DOCTOR' || path === '/front-desk/visits/today') && { responseType: 'text' }),
     headers: { Authorization: `Bearer ${token}` },
   });
 }

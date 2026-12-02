@@ -1,3 +1,5 @@
+import { isVisitId, parseVisitJson } from './visitIds.js';
+
 export async function getDoctors(requestFrontDesk, signal) {
   const { data } = await requestFrontDesk('GET', '/front-desk/doctors', { signal });
   if (!Array.isArray(data) || data.some((doctor) =>
@@ -32,7 +34,7 @@ function isInstant(value) {
 
 function isVisitForDate(visit, clinicDate) {
   return visit?.clinicDate === clinicDate &&
-    Number.isSafeInteger(visit.visitId) && visit.visitId > 0 &&
+    (isVisitId(visit.visitId) || (Number.isSafeInteger(visit.visitId) && visit.visitId > 0)) &&
     Number.isSafeInteger(visit.doctor?.doctorId) && visit.doctor.doctorId > 0 &&
     typeof visit.doctor.displayLabel === 'string' &&
     Number.isInteger(visit.queueNumber) && visit.queueNumber > 0 &&
@@ -45,10 +47,20 @@ function isVisitForDate(visit, clinicDate) {
 }
 
 export async function getTodayVisits(requestFrontDesk, signal) {
-  const { status, data } = await requestFrontDesk('GET', '/front-desk/visits/today', { signal });
+  const { status, data: response } = await requestFrontDesk('GET', '/front-desk/visits/today', { signal });
+  let data;
+  try {
+    data = typeof response === 'string' ? parseVisitJson(response) : response;
+  } catch {
+    throw invalidDailyVisits();
+  }
   if (status !== 200 || !isClinicDate(data?.clinicDate) || !Array.isArray(data.visits) ||
       !data.visits.every((visit) => isVisitForDate(visit, data.clinicDate))) {
-    throw Object.assign(new Error('Invalid daily visits response.'), { code: 'INVALID_DAILY_VISITS' });
+    throw invalidDailyVisits();
   }
   return data;
+}
+
+function invalidDailyVisits() {
+  return Object.assign(new Error('Invalid daily visits response.'), { code: 'INVALID_DAILY_VISITS' });
 }

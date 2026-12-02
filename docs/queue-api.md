@@ -32,6 +32,10 @@ The daily list displays the server's clinic date and registration order. It refr
 
 Doctor visit fields are `visitId`, `queueNumber`, `clinicDate`, `state`, `patientName`, `age`, `registeredAt`, `calledAt` and `doneAt`. The waiting and current fields use this same shape. Dates use `YYYY-MM-DD` in the clinic timezone. Timestamps are UTC ISO 8601 values. Lifecycle events that have yet to occur have null timestamps.
 
+The Doctor Dashboard calls `GET /api/doctor/queue` without a doctor ID. It keeps the server's waiting order and displays times in `Asia/Kolkata`. The frontend reads the raw responses so `visitId` values can be preserved exactly as positive decimal strings across the full Java `long` range. Mark Done sends the exact identifier from the accepted current visit in the request path.
+
+The dashboard refreshes on entry, on request, on tab return, and at clinic midnight. Polling pauses during mutations and resumes five seconds after the next queue read settles in a visible tab. A successful mutation shows the server's acknowledgement and refreshes the full queue. A failed read leaves the last successful same-day snapshot visible with a stale warning and disables queue actions. After an uncertain mutation outcome, the dashboard refreshes and requires the doctor to review a fresh queue before taking another action. It never replays the POST automatically. A policy block clears queue and patient information from the screen and leaves Refresh and Sign out available.
+
 The provisional safeguard returns `QUEUE_POLICY_PENDING` on all three doctor routes if any of that doctor's earlier-date visits are still `WAITING` or `CALLED`. The existing visits retain their original states and times. Front Desk registration and today's list continue to use the current `Asia/Kolkata` business date. End-of-day handling remains open.
 
 ## Errors

@@ -1,11 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { Navigate } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
+import { staffWorkspaces } from '../features/auth/staffWorkspaces.js';
 import { useAuth } from '../features/auth/useAuth.js';
-
-const notices = {
-  denied: 'Front Desk access denied. Sign in with a Front Desk account.',
-  expired: 'Your session has expired. Sign in again.',
-};
+import { WorkspaceAccessDenied } from '../features/auth/WorkspaceAccessDenied.jsx';
 
 function loginError(error) {
   if (error.response?.status === 401) return 'Invalid login or password.';
@@ -14,8 +11,11 @@ function loginError(error) {
   return 'Could not sign in. Check your connection and try again.';
 }
 
-export function LoginPage() {
+export function LoginPage({ expectedRole = 'FRONT_DESK' }) {
   const { role, notice, signIn } = useAuth();
+  const workspace = staffWorkspaces[expectedRole];
+  const isDoctor = expectedRole === 'DOCTOR';
+  const alternate = staffWorkspaces[isDoctor ? 'FRONT_DESK' : 'DOCTOR'];
   const [login, setLogin] = useState('');
   const [password, setPassword] = useState('');
   const [pending, setPending] = useState(false);
@@ -51,7 +51,7 @@ export function LoginPage() {
     activeRequest.current = request;
     setPending(true);
     try {
-      await signIn(login, password, request.signal);
+      await signIn(login, password, request.signal, expectedRole);
     } catch (error) {
       if (!request.signal.aborted) setErrors({ form: loginError(error) });
     } finally {
@@ -63,14 +63,21 @@ export function LoginPage() {
     }
   }
 
-  if (role === 'FRONT_DESK') return <Navigate to="/front-desk" replace />;
+  if (role === expectedRole) return <Navigate to={workspace.path} replace />;
+  if (role) return <WorkspaceAccessDenied activeRole={role} requiredRole={expectedRole} />;
 
-  const message = errors.form || notices[notice];
+  const notices = {
+    denied: `${workspace.label} access denied. Sign in with a ${workspace.label} account.`,
+    expired: 'Your session has expired. Sign in again.',
+  };
+  const message = errors.form || (notice?.role === expectedRole && notices[notice.kind]);
 
   return (
     <section className="login-panel" aria-labelledby="sign-in-heading">
-      <h1 id="sign-in-heading" ref={heading} tabIndex={-1}>Front Desk sign-in</h1>
-      <p className="page-intro">Use your clinic staff account to access reception.</p>
+      <h1 id="sign-in-heading" ref={heading} tabIndex={-1}>{workspace.label} sign-in</h1>
+      <p className="page-intro">
+        {isDoctor ? 'Use your doctor account to access your workspace.' : 'Use your clinic staff account to access reception.'}
+      </p>
       {message && <p className="auth-message" role="alert">{message}</p>}
       <form className="login-form" onSubmit={handleSubmit} noValidate>
         <div className="form-field">
@@ -111,6 +118,7 @@ export function LoginPage() {
         <button type="submit" disabled={pending}>Sign in</button>
         {pending && <p className="sign-in-status" role="status">Signing in…</p>}
       </form>
+      <p className="login-alternate"><Link to={alternate.loginPath}>{alternate.label} sign-in</Link></p>
     </section>
   );
 }

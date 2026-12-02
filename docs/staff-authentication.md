@@ -24,9 +24,11 @@ Send JSON with `login` and `password` to `POST /api/auth/login`. Logins match ex
 
 The response error DTO contains `code` and `message`. Anonymous access is limited to `POST /api/auth/login`, `GET /api/health` and `GET /api/public/queue`. See the [staff queue API](queue-api.md) and [public queue API](public-queue-api.md).
 
-## Front Desk sign-in
+## Staff sign-in in the frontend
 
-Run `npm run dev` from `frontend` and open `/login` on the Vite server. Use a provisioned `FRONT_DESK` account. The browser keeps the bearer token in memory and sends it only with protected Front Desk API requests. Reloading the page requires signing in again. Sign-out clears the browser session and returns to sign-in. A protected `401` prompts sign-in again, while a protected `403` reports that Front Desk access was denied.
+Run `npm run dev` from `frontend`. Use `/login` with a provisioned `FRONT_DESK` account or `/doctor/login` with a provisioned `DOCTOR` account. Both forms use the same login API. The Doctor Dashboard at `/doctor` displays the authenticated staff login and that doctor's queue. Each protected workspace requires its own role.
+
+The browser keeps the bearer token in memory and sends it only to the allowlisted staff requests for the active role. Reloading the page requires signing in again. Sign-out clears the browser session and returns staff to their role’s sign-in page. A protected `401` prompts sign-in again. A protected `403` reports that access was denied.
 
 Run `npm test` from `frontend` for the frontend authentication, registration, and daily visits checks. They use synthetic accounts and controlled API responses. See the [staff queue API](queue-api.md#front-desk) for the Front Desk refresh behavior.
 

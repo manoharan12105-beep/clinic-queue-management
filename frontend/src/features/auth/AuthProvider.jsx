@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { requestWithStaffToken } from '../../services/api.js';
 import { loginStaff } from '../../services/authApi.js';
+import { staffWorkspaces } from './staffWorkspaces.js';
 import { AuthContext } from './useAuth.js';
 
 const signedOut = { session: null, notice: null };
@@ -9,11 +10,11 @@ export function AuthProvider({ children }) {
   const [auth, setAuth] = useState(signedOut);
   const currentSession = useRef(null);
 
-  function clearSession(notice = null) {
+  function clearSession(kind = null, role = currentSession.current?.role) {
     const previous = currentSession.current;
     currentSession.current = null;
     previous?.controller.abort();
-    setAuth(notice ? { session: null, notice } : signedOut);
+    setAuth(kind ? { session: null, notice: { kind, role } } : signedOut);
   }
 
   useEffect(() => {
@@ -36,17 +37,20 @@ export function AuthProvider({ children }) {
     };
   }, [auth.session]);
 
-  async function signIn(login, password, signal) {
+  async function signIn(login, password, signal, expectedRole) {
     setAuth((previous) => ({ ...previous, notice: null }));
     const response = await loginStaff(login, password, signal);
     signal.throwIfAborted();
 
-    if (response?.role === 'DOCTOR') {
-      clearSession('denied');
+    if (!Object.hasOwn(staffWorkspaces, expectedRole) || !Object.hasOwn(staffWorkspaces, response?.role)) {
+      throw new Error('Unexpected staff login response.');
+    }
+    if (response.role !== expectedRole) {
+      clearSession('denied', expectedRole);
       return;
     }
 
-    if (response?.role !== 'FRONT_DESK' || response.tokenType !== 'Bearer' ||
+    if (response.tokenType !== 'Bearer' ||
         typeof response.accessToken !== 'string' || !response.accessToken.trim() ||
         !Number.isFinite(response.expiresIn) || response.expiresIn <= 0 || response.expiresIn > 900) {
       throw new Error('Unexpected staff login response.');
@@ -56,6 +60,7 @@ export function AuthProvider({ children }) {
     const session = {
       accessToken: response.accessToken,
       role: response.role,
+      login: response.role === 'DOCTOR' ? login : undefined,
       expiresAt: Date.now() + response.expiresIn * 1000,
       controller: new AbortController(),
     };
@@ -63,18 +68,19 @@ export function AuthProvider({ children }) {
     setAuth({ session, notice: null });
   }
 
-  async function requestFrontDesk(method, path, { data, signal } = {}) {
+  async function requestForRole(role, method, path, { data, signal } = {}) {
     const session = currentSession.current;
-    if (!session) throw new Error('A Front Desk session is required.');
+    const label = staffWorkspaces[role].label;
+    if (session?.role !== role) throw new Error(`A ${label} session is required.`);
     if (Date.now() >= session.expiresAt) {
       clearSession('expired');
-      throw new Error('The Front Desk session has expired.');
+      throw new Error(`The ${label} session has expired.`);
     }
 
     const sessionSignal = session.controller.signal;
     const requestSignal = signal ? AbortSignal.any([sessionSignal, signal]) : sessionSignal;
     try {
-      const response = await requestWithStaffToken(method, path, session.accessToken, {
+      const response = await requestWithStaffToken(role, method, path, session.accessToken, {
         data,
         signal: requestSignal,
       });
@@ -92,10 +98,12 @@ export function AuthProvider({ children }) {
   return (
     <AuthContext.Provider value={{
       role: auth.session?.role,
+      login: auth.session?.login,
       notice: auth.notice,
       signIn,
       signOut: () => clearSession(),
-      requestFrontDesk,
+      requestFrontDesk: (method, path, options) => requestForRole('FRONT_DESK', method, path, options),
+      requestDoctor: (method, path, options) => requestForRole('DOCTOR', method, path, options),
     }}>
       {children}
     </AuthContext.Provider>
