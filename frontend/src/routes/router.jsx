@@ -3,10 +3,12 @@ import { DoctorDashboardPage } from '../pages/DoctorDashboardPage.jsx';
 import { FrontDeskPage } from '../pages/FrontDeskPage.jsx';
 import { LoginPage } from '../pages/LoginPage.jsx';
 import { NotFoundPage } from '../pages/NotFoundPage.jsx';
+import { PublicDisplayPage } from '../pages/PublicDisplayPage.jsx';
 import { RequireFrontDesk, SessionRedirect } from './RequireFrontDesk.jsx';
 import { RequireStaffRole } from './RequireStaffRole.jsx';
 
 export const routes = [
+  { path: '/display', element: <PublicDisplayPage /> },
   {
     element: <AppLayout />,
     children: [

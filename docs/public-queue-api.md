@@ -15,6 +15,12 @@ Doctors are ordered by ID, and waiting numbers are in ascending order. The board
 
 Missing configuration, connection errors and view permission errors return `503 DISPLAY_UNAVAILABLE` with a generic error body. A client can poll once every two to three seconds after the previous request completes and back off on repeated failures. A 409 carries no queue numbers.
 
+The browser polls 2.5 seconds after each successful read while the display tab is visible. It cancels and pauses polling while hidden and requests a fresh board on return. A policy conflict clears the board and receipt time with a 10-second retry. An unavailable or invalid response clears the board, keeps the last successful browser receipt time, and retries after 5, 10 and then 15 seconds. Clinic midnight clears both the board and receipt time and starts a fresh read when visible. The browser applies the same date check after a read settles and when a hidden tab becomes visible.
+
+Open `/display` for the waiting-room board. Each doctor's card shows the current call and the next queue numbers in server order. The page distinguishes an empty feed, a paused feed and an unavailable feed. It displays the last successful browser receipt in clinic time when available. Screen readers receive feed status changes, and number highlights respect the device's reduced-motion preference.
+
+At 1920×1080, a four-doctor board uses two columns and two rows. Each card places the current call beside the upcoming numbers and gives the doctor label the full card width.
+
 ## Configure the display reader
 
 Apply V3 and run the migration role cleanup first. Where display login activation is authorized, connect as the provisioning administrator in psql. Use `\password display_reader` to set a dedicated password through a private prompt, then enable the login and allow access to the clinic database:
