@@ -1,6 +1,8 @@
 # Clinic Queue Management System
 
-A modular application for patient registration, doctor queues and a public waiting-room display. The current foundation runs a React shell and a Spring Boot health endpoint backed by PostgreSQL. See the [requirements](docs/requirements.md), [acceptance criteria](docs/product-requirements.md), [architecture](docs/architecture.md) and [database design](docs/database-design.md).
+A modular application for patient registration, doctor queues and a public waiting-room display. See the [requirements](docs/requirements.md), [acceptance criteria](docs/product-requirements.md), [architecture](docs/architecture.md) and [database design](docs/database-design.md).
+
+For the production images and isolated Compose rehearsal, see the [deployment guide](docs/deployment.md).
 
 ## Local development
 
