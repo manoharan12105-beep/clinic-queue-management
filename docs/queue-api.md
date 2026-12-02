@@ -6,7 +6,7 @@ Authenticate through `POST /api/auth/login` and send the resulting token in the 
 
 | Request | Success response |
 | --- | --- |
-| `GET /api/front-desk/doctors` | `200` with doctor summaries `{doctorId, displayLabel}` ordered by label and ID. All provisioned doctors are valid registration targets. |
+| `GET /api/front-desk/doctors` | `200` with active doctor summaries `{doctorId, displayLabel}` ordered by label and ID. An inactive doctor is unavailable for registration. |
 | `POST /api/front-desk/visits` | `201` with `{visitId, doctor, queueNumber, clinicDate, state, registeredAt}`. The doctor field is a doctor summary and the initial state is `WAITING`. |
 | `GET /api/front-desk/visits/today` | `200` with `{clinicDate, visits}`. Each visit contains the registration fields plus `patientName`, `age`, `mobile`, `calledAt` and `doneAt`. Order is by registration time, then visit ID. |
 
@@ -48,4 +48,4 @@ The provisional safeguard returns `QUEUE_POLICY_PENDING` on all three doctor rou
 | 409 | `QUEUE_EMPTY`, `PATIENT_ALREADY_CALLED`, `INVALID_VISIT_STATE` or `QUEUE_POLICY_PENDING` |
 | 503 | `DATABASE_UNAVAILABLE` |
 
-Use a disposable PostgreSQL 17 instance with V1 and V2 applied to run both staff integration suites. The [staff authentication guide](staff-authentication.md#postgresql-integration-suite) documents the test database setup and Maven command. The queue suite exercises real HTTP requests and checks PostgreSQL lock waits and rollback state.
+Use a disposable PostgreSQL instance with V1–V5 applied to run the staff integration suites. The [staff authentication guide](staff-authentication.md#postgresql-integration-suite) documents the test database setup and Maven command. The queue suite exercises real HTTP requests and checks PostgreSQL lock waits and rollback state.

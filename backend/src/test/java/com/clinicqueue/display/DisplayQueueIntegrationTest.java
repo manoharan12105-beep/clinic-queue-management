@@ -141,6 +141,20 @@ class DisplayQueueIntegrationTest {
   }
 
   @Test
+  void inactiveDoctorsAreExcludedWithoutExpandingPublicGrants() throws Exception {
+    long active = doctor("Synthetic active admin fixture");
+    long inactive = doctor("Synthetic inactive admin fixture");
+    execute("UPDATE clinic_private.doctor SET active=false WHERE id=?", inactive);
+    JsonNode board = success(request("GET", "/api/public/queue", null));
+    assertThat(doctorRow(board, active).propertyNames())
+        .containsExactlyInAnyOrder("doctorId", "doctorLabel", "currentNumber", "upcomingNumbers");
+    assertThat(board.get("doctors").valueStream().noneMatch(row -> row.get("doctorId").longValue() == inactive)).isTrue();
+    try (var connection = reader()) {
+      denied(connection, "SELECT clinic_private.create_doctor_account('Forbidden','forbidden','not-a-hash')");
+    }
+  }
+
+  @Test
   void readerUsesEffectiveRestrictedPrivilegesAndMigrationGrantsAreGone() throws Exception {
     long empty = doctor("ACL check");
     try (var connection = reader()) {

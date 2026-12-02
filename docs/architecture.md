@@ -19,6 +19,7 @@ Nginx serves the React build and forwards API requests to Spring. RDS hosts the 
 | --- | --- | --- |
 | Identity | Staff credentials, role and doctor association | Authenticates with BCrypt and issues JWTs. Spring Security validates signature, expiry and intended issuer/audience before protected handlers use the principal. |
 | Queue | Doctor directory, visit registration, allocation, transitions and staff activity | Java services own the transactions. Derive doctor identity from the principal. Scope every doctor read and conditional update by that identity. Front Desk selects a doctor only when registering. |
+| Admin | Doctor management and operational visit history | The staff datasource executes a function limited to `DOCTOR` account creation. Admin history reads operational visit fields. Initial admin provisioning runs separately in the same JAR under the migration identity. |
 | Display | Anonymous snapshot and its public DTO | Dedicated reader against one view. It has no dependency on staff services, entities or repositories. |
 
 Organize controllers, request/response DTOs, services, repositories and entities inside their owning module. Use a shared exception handler and security configuration. Public and staff features can ship in one JAR, while the database still evaluates their queries under different users.
@@ -30,6 +31,8 @@ Paths below are relative to `/api`. Use constructor injection, Bean Validation a
 Phase 4 implements staff login and role checks for the documented staff routes. Each protected request verifies the JWT and compares its immutable account ID, role and doctor association with the current staff account. See [staff authentication](staff-authentication.md) for the issued claims, error contract and revocation behavior.
 
 Phase 5 implements the six staff queue routes using the existing staff datasource and Spring JDBC for PostgreSQL allocation and row locks. The [queue API](queue-api.md) specifies response fields, conflict codes and the temporary safeguard for earlier unfinished visits.
+
+The [Admin API](admin-api.md) manages doctors and reads bounded operational history. Registration takes a shared lock on the active doctor row to keep concurrent registrations possible. Deactivation and doctor queue actions take an exclusive non-key lock on the same row. Under that lock deactivation refuses unfinished visits. An older JWT generation cannot perform a queue mutation after deactivation and reactivation.
 
 | Method and path | Caller | Inputs and result |
 | --- | --- | --- |

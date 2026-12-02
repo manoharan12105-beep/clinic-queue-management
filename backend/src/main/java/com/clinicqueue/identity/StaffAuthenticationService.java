@@ -9,12 +9,14 @@ import org.springframework.stereotype.Service;
 class StaffAuthenticationService {
   private final StaffAccountRepository accounts;
   private final StaffJwtTokens tokens;
+  private final DoctorAccountAccess doctors;
   private final BCryptPasswordEncoder passwords = new BCryptPasswordEncoder();
   private final String dummyHash = passwords.encode(UUID.randomUUID().toString());
 
-  StaffAuthenticationService(StaffAccountRepository accounts, StaffJwtTokens tokens) {
+  StaffAuthenticationService(StaffAccountRepository accounts, StaffJwtTokens tokens, DoctorAccountAccess doctors) {
     this.accounts = accounts;
     this.tokens = tokens;
+    this.doctors = doctors;
   }
 
   LoginResponse login(LoginRequest request) {
@@ -24,6 +26,7 @@ class StaffAuthenticationService {
     if (!matches || account.isEmpty()) {
       throw new BadCredentialsException("Invalid login or password.");
     }
-    return tokens.issue(account.orElseThrow().principal());
+    return tokens.issue(doctors.activePrincipal(account.orElseThrow().principal())
+        .orElseThrow(() -> new BadCredentialsException("Invalid login or password.")));
   }
 }

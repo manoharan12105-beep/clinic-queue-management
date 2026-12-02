@@ -104,6 +104,7 @@ export function AuthProvider({ children }) {
       signOut: () => clearSession(),
       requestFrontDesk: (method, path, options) => requestForRole('FRONT_DESK', method, path, options),
       requestDoctor: (method, path, options) => requestForRole('DOCTOR', method, path, options),
+      requestAdmin: (method, path, options) => requestForRole('ADMIN', method, path, options),
     }}>
       {children}
     </AuthContext.Provider>

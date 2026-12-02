@@ -122,6 +122,71 @@ The HTTP script signs in to obtain a token in memory, then requires HTTP 200 fro
 
 For the separate synthetic write rehearsal, rerun `node scripts/production-db.mjs confirm-writes` and proceed only on success with the printed address. The command requires a local Docker socket or Windows named pipe so that the printed loopback address refers to this host. It checks the running backend's staff role and both database targets against the Compose configuration, verifies the local integration network, then asks you to type the project and database target. The display login remains `display_reader`. If you change the stack, re-run confirmation. Open and refresh `/front-desk`, `/doctor` and `/display`, verify role enforcement, register a synthetic visit, call it and complete it, and observe the display update. Rerun the public response check while synthetic visits exist. Use a dedicated test doctor and distinct synthetic details.
 
+## Apply Admin migrations and provision the initial admin
+
+Use the existing project and volume for an already initialized disposable rehearsal. Stop traffic before upgrading, apply the forward migrations, and start the updated images. The commands retain the database volume and visit history. For a new database, follow the bootstrap procedure above first.
+
+```powershell
+$env:DOCKER_CONTEXT = 'desktop-linux'
+$stack = @('-p', 'clinic-rehearsal', '--env-file', '.env.production-like', '-f', 'compose.production.yaml', '--profile', 'integration')
+node scripts/production-db.mjs preflight --migration-file .env.migration
+if ($LASTEXITCODE) { throw 'Database preflight failed' }
+docker compose @stack stop frontend
+if ($LASTEXITCODE) { throw 'Could not stop NGINX' }
+docker compose @stack stop backend
+if ($LASTEXITCODE) { throw 'Could not stop Spring Boot' }
+node scripts/production-db.mjs start-db
+if ($LASTEXITCODE) { throw 'Could not start the database' }
+docker build --target build -t clinic-migration:local ./backend
+if ($LASTEXITCODE) { throw 'Migration image build failed' }
+Get-Content -Raw backend/database/prepare-display-migration.sql |
+  docker compose @stack exec -T postgres psql -X -v ON_ERROR_STOP=1 -U postgres -d clinic_verify
+if ($LASTEXITCODE) { throw 'Migration role preparation failed' }
+try {
+  node scripts/production-db.mjs migrate
+  if ($LASTEXITCODE) { throw 'Flyway migration failed' }
+} finally {
+  Get-Content -Raw backend/database/finish-display-migration.sql |
+    docker compose @stack exec -T postgres psql -X -v ON_ERROR_STOP=1 -U postgres -d clinic_verify
+  if ($LASTEXITCODE) { throw 'Migration role cleanup failed' }
+}
+node scripts/production-db.mjs start
+if ($LASTEXITCODE) { throw 'Application startup failed' }
+node scripts/production-db.mjs validate
+if ($LASTEXITCODE) { throw 'Flyway validation failed' }
+```
+
+After migration, provision the first admin from a private PowerShell session. The same backend image runs a one-shot `--provision-initial-admin` command, which exits without starting an HTTP server. The command uses the checked migration identity. Bootstrap credentials are passed only to the one-use container, whose environment is visible to Docker administrators while it runs. A repeat with the same admin login preserves the existing password. An account conflict or missing credentials fails with a nonzero exit code.
+
+```powershell
+node scripts/production-db.mjs preflight --migration-file .env.migration
+if ($LASTEXITCODE) { throw 'Database preflight failed' }
+$migration = @{}
+foreach ($line in Get-Content -LiteralPath '.env.migration') {
+  if ($line -match '^(FLYWAY_URL|FLYWAY_USER|FLYWAY_PASSWORD)=(.+)$') {
+    $migration[$Matches[1]] = $Matches[2]
+  }
+}
+$adminLogin = Read-Host 'Initial admin username'
+$securePassword = Read-Host 'Initial admin password' -AsSecureString
+try {
+  $env:ADMIN_USERNAME = $adminLogin
+  $env:ADMIN_PASSWORD = [pscredential]::new($adminLogin, $securePassword).GetNetworkCredential().Password
+  $env:FLYWAY_URL = $migration.FLYWAY_URL
+  $env:FLYWAY_USER = $migration.FLYWAY_USER
+  $env:FLYWAY_PASSWORD = $migration.FLYWAY_PASSWORD
+  docker compose @stack run --rm --no-deps `
+    -e ADMIN_USERNAME -e ADMIN_PASSWORD -e FLYWAY_URL -e FLYWAY_USER -e FLYWAY_PASSWORD `
+    backend --provision-initial-admin
+  if ($LASTEXITCODE) { throw 'Initial admin provisioning failed' }
+} finally {
+  Remove-Item Env:ADMIN_USERNAME, Env:ADMIN_PASSWORD, Env:FLYWAY_URL, Env:FLYWAY_USER, Env:FLYWAY_PASSWORD -ErrorAction SilentlyContinue
+  Remove-Variable migration, securePassword, adminLogin -ErrorAction SilentlyContinue
+}
+```
+
+Open `/admin/login` on the published NGINX port and sign in. The [Admin API](admin-api.md) specifies authorization, deactivation, and history behavior.
+
 ## Verify proxy allocation and replacement
 
 On the running disposable stack, inspect the proxy bridge and verify the API through the published NGINX port before and after replacing Spring. NGINX should own `172.30.82.2/29`. Spring's address should be inside the dynamic range and may change when its container is replaced.

@@ -34,7 +34,7 @@ class DoctorQueueService {
   @Transactional(isolation = Isolation.READ_COMMITTED)
   public DoctorVisit callNext(StaffPrincipal principal) {
     long doctorId = principal.doctorId();
-    var calledAt = lockAndCheckPolicy(doctorId);
+    var calledAt = lockAndCheckPolicy(principal);
     var date = time.dateAt(calledAt);
     if (queues.hasCalledVisit(doctorId)) {
       throw new QueueFailure(PATIENT_ALREADY_CALLED);
@@ -52,7 +52,7 @@ class DoctorQueueService {
       throw new QueueFailure(INVALID_REQUEST);
     }
     long doctorId = principal.doctorId();
-    var doneAt = lockAndCheckPolicy(doctorId);
+    var doneAt = lockAndCheckPolicy(principal);
     var date = time.dateAt(doneAt);
     if (!queues.hasVisit(doctorId, visitId)) {
       throw new QueueFailure(VISIT_NOT_FOUND);
@@ -61,8 +61,9 @@ class DoctorQueueService {
         .orElseThrow(() -> new QueueFailure(INVALID_VISIT_STATE));
   }
 
-  private Instant lockAndCheckPolicy(long doctorId) {
-    if (!queues.lockDoctor(doctorId)) {
+  private Instant lockAndCheckPolicy(StaffPrincipal principal) {
+    long doctorId = principal.doctorId();
+    if (!queues.lockDoctor(doctorId, principal.doctorTokenVersion())) {
       throw new QueueFailure(DOCTOR_NOT_FOUND);
     }
     Instant now = time.now();

@@ -16,6 +16,8 @@ export function LoginPage({ expectedRole = 'FRONT_DESK' }) {
   const workspace = staffWorkspaces[expectedRole];
   const isDoctor = expectedRole === 'DOCTOR';
   const alternate = staffWorkspaces[isDoctor ? 'FRONT_DESK' : 'DOCTOR'];
+  const intro = expectedRole === 'ADMIN' ? 'Sign in to manage doctors.'
+    : isDoctor ? 'Use your doctor account to access your workspace.' : 'Use your clinic staff account to access reception.';
   const [login, setLogin] = useState('');
   const [password, setPassword] = useState('');
   const [pending, setPending] = useState(false);
@@ -76,7 +78,7 @@ export function LoginPage({ expectedRole = 'FRONT_DESK' }) {
     <section className="login-panel" aria-labelledby="sign-in-heading">
       <h1 id="sign-in-heading" ref={heading} tabIndex={-1}>{workspace.label} sign-in</h1>
       <p className="page-intro">
-        {isDoctor ? 'Use your doctor account to access your workspace.' : 'Use your clinic staff account to access reception.'}
+        {intro}
       </p>
       {message && <p className="auth-message" role="alert">{message}</p>}
       <form className="login-form" onSubmit={handleSubmit} noValidate>
@@ -118,7 +120,12 @@ export function LoginPage({ expectedRole = 'FRONT_DESK' }) {
         <button type="submit" disabled={pending}>Sign in</button>
         {pending && <p className="sign-in-status" role="status">Signing in…</p>}
       </form>
-      <p className="login-alternate"><Link to={alternate.loginPath}>{alternate.label} sign-in</Link></p>
+      <p className="login-alternate">
+        <Link to={expectedRole === 'ADMIN' ? '/login' : alternate.loginPath}>
+          {expectedRole === 'ADMIN' ? 'Front Desk sign-in' : `${alternate.label} sign-in`}
+        </Link>
+        {expectedRole === 'FRONT_DESK' && <> · <Link to="/admin/login">Admin sign-in</Link></>}
+      </p>
     </section>
   );
 }

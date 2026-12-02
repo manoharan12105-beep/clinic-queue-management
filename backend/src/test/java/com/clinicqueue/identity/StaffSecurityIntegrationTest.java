@@ -13,6 +13,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.security.SecureRandom;
 import java.sql.DriverManager;
+import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -21,6 +22,7 @@ import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
@@ -57,6 +59,9 @@ class StaffSecurityIntegrationTest {
   private static final String DOCTOR = "/api/doctor/queue";
   private static final String FRONT_DESK = "/api/front-desk/doctors";
   private static final String LOGIN = "/api/auth/login";
+  private static final String ADMIN = "/api/admin/doctors";
+  private static final String ADMIN_LOGIN = "synthetic-initial-admin";
+  private static final String ADMIN_PASSWORD = "synthetic-admin-password";
   private static final String PASSWORD = "é".repeat(36);
   private static final String DATABASE_URL = System.getenv("CLINIC_AUTH_TEST_DB_URL");
   private static final byte[] KEY = new SecureRandom().generateSeed(32);
@@ -85,6 +90,7 @@ class StaffSecurityIntegrationTest {
 
   @BeforeAll
   void seedAccounts() throws Exception {
+    assertThat(InitialAdminProvisioning.run(provisioningEnv(ADMIN_LOGIN, ADMIN_PASSWORD))).isZero();
     doctorA = insert("INSERT INTO clinic_private.doctor (display_label) VALUES (?) RETURNING id", "Synthetic A");
     doctorB = insert("INSERT INTO clinic_private.doctor (display_label) VALUES (?) RETURNING id", "Synthetic B");
     spareDoctor = insert("INSERT INTO clinic_private.doctor (display_label) VALUES (?) RETURNING id", "Synthetic spare");
@@ -103,6 +109,183 @@ class StaffSecurityIntegrationTest {
       update("INSERT INTO clinic_private.visit_details VALUES (?,?,20,'+000')",
           visitId, "Synthetic patient for doctor " + doctorId);
     }
+  }
+
+  @Test
+  void initialAdminProvisioningRejectsInvalidInputAndIsIdempotent() throws Exception {
+    assertThat(InitialAdminProvisioning.run(Map.of())).isEqualTo(1);
+    assertThat(InitialAdminProvisioning.run(provisioningEnv(ADMIN_LOGIN, "short"))).isEqualTo(1);
+    assertThat(InitialAdminProvisioning.run(provisioningEnv("desk", ADMIN_PASSWORD))).isEqualTo(1);
+    assertThat(InitialAdminProvisioning.run(provisioningEnv("second-admin", ADMIN_PASSWORD))).isEqualTo(1);
+    assertThat(InitialAdminProvisioning.run(provisioningEnv(ADMIN_LOGIN, "another-synthetic-password"))).isZero();
+    assertThat(insert("SELECT count(*) FROM clinic_private.staff_account WHERE role='ADMIN'")).isEqualTo(1);
+    error(login(ADMIN_LOGIN, "another-synthetic-password"), 401, "INVALID_CREDENTIALS");
+    var adminClaims = claims(adminToken());
+    assertThat(adminClaims.get("role").stringValue()).isEqualTo("ADMIN");
+    assertThat(adminClaims.has("doctor_id")).isFalse();
+    try (var connection = DriverManager.getConnection(DATABASE_URL, "clinic_app", "disposable-test");
+        var statement = connection.createStatement()) {
+      org.assertj.core.api.Assertions.assertThatThrownBy(() -> statement.executeUpdate("""
+          INSERT INTO clinic_private.staff_account (login,password_hash,role) VALUES ('forbidden','placeholder','ADMIN')
+          """)).isInstanceOfSatisfying(SQLException.class,
+          failure -> assertThat(failure.getSQLState()).isEqualTo("42501"));
+    }
+  }
+
+  @Test
+  void adminEndpointsRequireAdminAndCreateDoctorWithAWorkingAccount() throws Exception {
+    var operations = Map.of("GET", ADMIN, "POST", ADMIN, "PATCH", ADMIN + "/" + doctorA + "/status");
+    for (var entry : operations.entrySet()) {
+      error(http.send(request(entry.getKey(), entry.getValue(), null, null), HttpResponse.BodyHandlers.ofString()),
+          401, "UNAUTHORIZED");
+      for (String login : List.of("desk", "doctor-a")) {
+        error(http.send(request(entry.getKey(), entry.getValue(), token(login), null), HttpResponse.BodyHandlers.ofString()),
+            403, "FORBIDDEN");
+      }
+    }
+    String admin = adminToken();
+    error(send(FRONT_DESK, admin, null), 403, "FORBIDDEN");
+    error(send(DOCTOR, admin, null), 403, "FORBIDDEN");
+    long id = createDoctor(admin, "Synthetic managed doctor", "managed-doctor");
+    assertThat(login("managed-doctor", ADMIN_PASSWORD).statusCode()).isEqualTo(200);
+    var details = json.readTree(send(ADMIN + "/" + id, admin, null).body());
+    assertThat(details.propertyNames()).containsExactlyInAnyOrder("doctorId", "displayLabel", "login", "active");
+    assertThat(details.get("active").booleanValue()).isTrue();
+    assertThat(json.readTree(send(ADMIN, admin, null).body()).valueStream()
+        .anyMatch(doctor -> doctor.get("doctorId").asLong() == id)).isTrue();
+    var renamed = adminRequest("PATCH", ADMIN + "/" + id, admin, Map.of("displayLabel", "Renamed managed doctor"));
+    assertThat(renamed.statusCode()).isEqualTo(200);
+    assertThat(json.readTree(renamed.body()).get("displayLabel").stringValue()).isEqualTo("Renamed managed doctor");
+  }
+
+  @Test
+  void duplicateAndFailedAccountCreationLeaveNoOrphanDoctors() throws Exception {
+    String admin = adminToken();
+    error(adminRequest("POST", ADMIN, admin, doctorBody("Synthetic orphan duplicate", "desk")), 409, "DUPLICATE_LOGIN");
+    update("ALTER TABLE clinic_private.staff_account ADD CONSTRAINT synthetic_account_failure CHECK (login <> 'forced-failure')");
+    try {
+      var failure = adminRequest("POST", ADMIN, admin, doctorBody("Synthetic orphan failure", "forced-failure"));
+      error(failure, 503, "DATABASE_UNAVAILABLE");
+      assertThat(failure.body()).doesNotContain(ADMIN_PASSWORD, "forced-failure");
+    } finally {
+      update("ALTER TABLE clinic_private.staff_account DROP CONSTRAINT synthetic_account_failure");
+    }
+    assertThat(insert("SELECT count(*) FROM clinic_private.doctor WHERE display_label LIKE 'Synthetic orphan%'" )).isZero();
+  }
+
+  @Test
+  void deactivationPreservesHistoryAndPermanentlyInvalidatesOlderDoctorTokens() throws Exception {
+    String admin = adminToken();
+    String desk = token("desk");
+    long id = createDoctor(admin, "Synthetic lifecycle doctor", "lifecycle-doctor");
+    String original = json.readTree(login("lifecycle-doctor", ADMIN_PASSWORD).body()).get("accessToken").stringValue();
+    String status = ADMIN + "/" + id + "/status";
+    String visits = "/api/front-desk/visits";
+    for (int number = 1; number <= 2; number++) {
+      var visit = adminRequest("POST", visits, desk, registration(id));
+      assertThat(visit.statusCode()).isEqualTo(201);
+      long visitId = json.readTree(visit.body()).get("visitId").longValue();
+      error(adminRequest("PATCH", status, admin, Map.of("active", false)), 409, "DOCTOR_HAS_UNFINISHED_VISITS");
+      assertThat(adminRequest("POST", DOCTOR + "/call-next", original, null).statusCode()).isEqualTo(200);
+      error(adminRequest("PATCH", status, admin, Map.of("active", false)), 409, "DOCTOR_HAS_UNFINISHED_VISITS");
+      assertThat(adminRequest("POST", DOCTOR + "/current/" + visitId + "/done", original, null).statusCode()).isEqualTo(200);
+    }
+    assertThat(adminRequest("PATCH", status, admin, Map.of("active", false)).statusCode()).isEqualTo(200);
+    error(login("lifecycle-doctor", ADMIN_PASSWORD), 401, "INVALID_CREDENTIALS");
+    error(send(DOCTOR, original, null), 401, "UNAUTHORIZED");
+    error(adminRequest("POST", visits, desk, registration(id)), 404, "DOCTOR_NOT_FOUND");
+    assertThat(json.readTree(send(FRONT_DESK, desk, null).body()).valueStream()
+        .noneMatch(doctor -> doctor.get("doctorId").longValue() == id)).isTrue();
+    String history = ADMIN + "/" + id + "/visit-history?from=2099-12-01&to=2099-12-01&size=1";
+    var first = json.readTree(send(history, admin, null).body());
+    var second = json.readTree(send(history + "&page=1", admin, null).body());
+    assertThat(first.get("hasNext").booleanValue()).isTrue();
+    assertThat(second.get("hasNext").booleanValue()).isFalse();
+    assertThat(first.get("visits").get(0).propertyNames())
+        .containsExactlyInAnyOrder("clinicDate", "queueNumber", "state", "registeredAt", "calledAt", "doneAt");
+    assertThat(first.get("visits").get(0).get("queueNumber").intValue()).isEqualTo(2);
+    assertThat(second.get("visits").get(0).get("state").stringValue()).isEqualTo("DONE");
+    error(send(ADMIN + "/" + id + "/visit-history?from=2099-01-01&to=2099-12-31", admin, null), 400, "INVALID_REQUEST");
+    assertThat(adminRequest("PATCH", status, admin, Map.of("active", true)).statusCode()).isEqualTo(200);
+    error(send(DOCTOR, original, null), 401, "UNAUTHORIZED");
+    var renewed = login("lifecycle-doctor", ADMIN_PASSWORD);
+    assertThat(renewed.statusCode()).isEqualTo(200);
+    assertThat(send(DOCTOR, json.readTree(renewed.body()).get("accessToken").stringValue(), null).statusCode()).isEqualTo(200);
+  }
+
+  @Test
+  void concurrentRegistrationAndDeactivationDoNotStrandVisits() throws Exception {
+    String admin = adminToken();
+    String desk = token("desk");
+    long id = createDoctor(admin, "Synthetic concurrent status", "concurrent-status-doctor");
+    try (var gate = DriverManager.getConnection(DATABASE_URL, "postgres", "");
+        var statement = gate.prepareStatement("SELECT id FROM clinic_private.doctor WHERE id=? FOR UPDATE")) {
+      gate.setAutoCommit(false);
+      statement.setLong(1, id);
+      statement.executeQuery().close();
+      var registering = http.sendAsync(request("POST", "/api/front-desk/visits", desk, registration(id)),
+          HttpResponse.BodyHandlers.ofString());
+      var deactivating = http.sendAsync(request("PATCH", ADMIN + "/" + id + "/status", admin, Map.of("active", false)),
+          HttpResponse.BodyHandlers.ofString());
+      long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(6);
+      long waiting;
+      do {
+        waiting = insert("""
+            SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND usename='clinic_app'
+              AND wait_event_type='Lock' AND (query LIKE '%FOR SHARE%' OR query LIKE '%FOR NO KEY UPDATE%')
+            """);
+        if (waiting < 2) Thread.sleep(25);
+      } while (waiting < 2 && System.nanoTime() < deadline);
+      assertThat(waiting).isEqualTo(2);
+      gate.commit();
+      var registration = registering.get(10, TimeUnit.SECONDS);
+      var deactivation = deactivating.get(10, TimeUnit.SECONDS);
+      if (registration.statusCode() == 201) {
+        error(deactivation, 409, "DOCTOR_HAS_UNFINISHED_VISITS");
+        assertThat(insert("SELECT count(*) FROM clinic_private.doctor WHERE id=? AND active", id)).isEqualTo(1);
+      } else {
+        error(registration, 404, "DOCTOR_NOT_FOUND");
+        assertThat(deactivation.statusCode()).isEqualTo(200);
+        assertThat(insert("SELECT count(*) FROM clinic_private.visit WHERE doctor_id=?", id)).isZero();
+      }
+    }
+  }
+
+  private Map<String, String> provisioningEnv(String login, String password) {
+    return Map.of("ADMIN_USERNAME", login, "ADMIN_PASSWORD", password, "FLYWAY_URL", DATABASE_URL,
+        "FLYWAY_USER", "clinic_migrator", "FLYWAY_PASSWORD", "disposable-test");
+  }
+
+  private String adminToken() throws Exception {
+    var response = login(ADMIN_LOGIN, ADMIN_PASSWORD);
+    assertThat(response.statusCode()).isEqualTo(200);
+    return json.readTree(response.body()).get("accessToken").stringValue();
+  }
+
+  private long createDoctor(String admin, String label, String login) throws Exception {
+    var response = adminRequest("POST", ADMIN, admin, doctorBody(label, login));
+    assertThat(response.statusCode()).isEqualTo(201);
+    return json.readTree(response.body()).get("doctorId").asLong();
+  }
+
+  private Map<String, Object> doctorBody(String label, String login) {
+    return Map.of("displayLabel", label, "login", login, "password", ADMIN_PASSWORD);
+  }
+
+  private Map<String, Object> registration(long id) {
+    return Map.of("doctorId", id, "patientName", "Synthetic private fixture", "mobile", "+000", "age", 21);
+  }
+
+  private HttpResponse<String> adminRequest(String method, String path, String bearer, Map<String, Object> body) throws Exception {
+    return http.send(request(method, path, bearer, body), HttpResponse.BodyHandlers.ofString());
+  }
+
+  private HttpRequest request(String method, String path, String bearer, Map<String, Object> body) throws Exception {
+    var request = HttpRequest.newBuilder(uri(path));
+    if (bearer != null) request.header("Authorization", "Bearer " + bearer);
+    if (body != null) request.header("Content-Type", "application/json");
+    return request.method(method, body == null ? HttpRequest.BodyPublishers.noBody()
+        : HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body))).build();
   }
 
   @Test

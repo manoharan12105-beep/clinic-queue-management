@@ -1,5 +1,6 @@
 package com.clinicqueue.exception;
 
+import com.clinicqueue.admin.AdminDoctorFailure;
 import com.clinicqueue.display.DisplayFailure;
 import com.clinicqueue.queue.QueueFailure;
 import org.springframework.dao.DataAccessException;
@@ -11,6 +12,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 
 @RestControllerAdvice
 class ApiExceptionHandler {
@@ -20,7 +22,7 @@ class ApiExceptionHandler {
   }
 
   @ExceptionHandler({MethodArgumentNotValidException.class, HttpMessageNotReadableException.class,
-      MethodArgumentTypeMismatchException.class})
+      MethodArgumentTypeMismatchException.class, MissingServletRequestParameterException.class})
   ResponseEntity<ApiError> invalidRequest() {
     return new ApiError("INVALID_REQUEST", "The request is invalid.").response(HttpStatus.BAD_REQUEST);
   }
@@ -39,5 +41,10 @@ class ApiExceptionHandler {
   @ExceptionHandler(DisplayFailure.class)
   ResponseEntity<ApiError> displayFailure(DisplayFailure failure) {
     return failure.error().response(failure.status());
+  }
+
+  @ExceptionHandler(AdminDoctorFailure.class)
+  ResponseEntity<ApiError> adminDoctorFailure(AdminDoctorFailure failure) {
+    return new ApiError(failure.code(), failure.getMessage()).response(failure.status());
   }
 }

@@ -154,12 +154,12 @@ class QueueIntegrationTest {
   @Test
   void simultaneousFirstAndLaterAllocationsCommitUniqueNumbersWithIndependentDoctorCounters()
       throws Exception {
-    var first = overlapRegistrations("SELECT id FROM clinic_private.doctor WHERE id=? FOR UPDATE");
+    var first = overlapRegistrations("SELECT id FROM clinic_private.doctor WHERE id=? FOR UPDATE", "%FOR SHARE%");
     assertThat(first).containsExactlyInAnyOrder(1, 2);
     var later = overlapRegistrations("""
         SELECT last_number FROM clinic_private.queue_day
         WHERE doctor_id=? AND clinic_date=DATE '2099-12-01' FOR UPDATE
-        """);
+        """, "%INSERT INTO clinic_private.queue_day%");
     assertThat(later).containsExactlyInAnyOrder(3, 4);
     assertThat(register(doctorB, "Synthetic other doctor").get("queueNumber").intValue()).isEqualTo(1);
     assertThat(number("""
@@ -333,7 +333,7 @@ class QueueIntegrationTest {
     try (var lock = holdLock("SELECT id FROM clinic_private.doctor WHERE id=? FOR UPDATE")) {
       var registration = http.sendAsync(post(VISITS, desk, registration(doctorA, "Synthetic held")),
           HttpResponse.BodyHandlers.ofString());
-      awaitBlockedStatements("%INSERT INTO clinic_private.queue_day%", 1);
+      awaitBlockedStatements("%FOR SHARE%", 1);
       clock.set(Instant.parse("2099-12-01T18:30:00Z"));
       lock.commit();
       var response = success(registration.get(10, TimeUnit.SECONDS), 201, true);
@@ -345,13 +345,13 @@ class QueueIntegrationTest {
     error(send(get(QUEUE, a)), 409, "QUEUE_POLICY_PENDING");
   }
 
-  private List<Integer> overlapRegistrations(String lockSql) throws Exception {
+  private List<Integer> overlapRegistrations(String lockSql, String blockedQuery) throws Exception {
     try (var lock = holdLock(lockSql)) {
       var first = http.sendAsync(post(VISITS, desk, registration(doctorA, "Synthetic concurrent A")),
           HttpResponse.BodyHandlers.ofString());
       var second = http.sendAsync(post(VISITS, desk, registration(doctorA, "Synthetic concurrent B")),
           HttpResponse.BodyHandlers.ofString());
-      awaitBlockedStatements("%INSERT INTO clinic_private.queue_day%", 2);
+      awaitBlockedStatements(blockedQuery, 2);
       lock.commit();
       return List.of(success(first.get(10, TimeUnit.SECONDS), 201, true).get("queueNumber").intValue(),
           success(second.get(10, TimeUnit.SECONDS), 201, true).get("queueNumber").intValue());

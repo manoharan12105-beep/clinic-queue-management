@@ -33,6 +33,9 @@ class StaffJwtTokens {
         .claim("role", principal.role().name());
     if (principal.role() == StaffRole.DOCTOR) {
       claims.claim("doctor_id", principal.doctorId());
+      if (principal.doctorTokenVersion() != 0) {
+        claims.claim("doctor_token_version", principal.doctorTokenVersion());
+      }
     }
     var parameters = JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims.build());
     return new LoginResponse(encoder.encode(parameters).getTokenValue(),

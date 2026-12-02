@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../src/features/auth/AuthProvider.jsx';
@@ -96,6 +96,7 @@ describe('Doctor directory', () => {
     expect(screen.getByText('Loading doctors…')).toBeTruthy();
     expect(screen.getByLabelText('Doctor').disabled).toBe(true);
     expect(submitButton().disabled).toBe(true);
+    await waitFor(() => expect(adapter).toHaveBeenCalledTimes(2));
     const [request] = adapter.mock.calls[1];
     expect(request.method).toBe('get');
     expect(request.url).toBe('/front-desk/doctors');

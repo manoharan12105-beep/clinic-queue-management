@@ -20,7 +20,7 @@ The staff role can read the private workflow tables, create registrations, advan
 
 ## Apply and inspect migrations
 
-In a separate PowerShell session, set `FLYWAY_URL`, `FLYWAY_USER=clinic_migrator` and `FLYWAY_PASSWORD` in the process environment. Use the same database and port that the backend will connect to. When V3 is pending, run the preparation script as the provisioning administrator from the repository root:
+In a separate PowerShell session, set `FLYWAY_URL`, `FLYWAY_USER=clinic_migrator` and `FLYWAY_PASSWORD` in the process environment. Use the same database and port that the backend will connect to. When V3 or V5 is pending, run the preparation script as the provisioning administrator from the repository root:
 
 ```powershell
 Get-Content backend/database/prepare-display-migration.sql |
@@ -38,7 +38,7 @@ $env:MAVEN_OPTS = "$env:MAVEN_OPTS -Duser.timezone=UTC"
 Remove-Item Env:FLYWAY_PASSWORD
 ```
 
-After the migration attempt, including on failure, run the cleanup script as the same provisioning administrator. It revokes the temporary role membership and checks the effective absence of both the membership path and schema CREATE privilege.
+After the migration attempt, including on failure, run the cleanup script as the same provisioning administrator. It revokes the temporary role membership and checks the effective absence of both the membership path and schema CREATE privilege. V4 adds the `ADMIN` role. V5 defaults existing doctors to active and updates the public view while retaining all visit records. For a production-like rehearsal, keep the named volume and follow the [Admin deployment procedure](deployment.md#apply-admin-migrations-and-provision-the-initial-admin).
 
 ```powershell
 Get-Content backend/database/finish-display-migration.sql |

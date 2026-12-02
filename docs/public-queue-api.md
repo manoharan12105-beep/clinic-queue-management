@@ -1,6 +1,6 @@
 # Public queue API
 
-`GET /api/public/queue` is anonymous. It returns only doctor identification and queue numbers. Each response uses `Cache-Control: no-store`.
+`GET /api/public/queue` is anonymous. It returns identification and queue numbers for active doctors only. Each response uses `Cache-Control: no-store`.
 
 ```json
 {
@@ -34,6 +34,6 @@ Supply `CLINIC_DISPLAY_DB_URL` for the same clinic database and `CLINIC_DISPLAY_
 
 ## Verify on disposable PostgreSQL
 
-Use the [staff integration setup](staff-authentication.md#postgresql-integration-suite) with V3 applied and temporary migration grants removed. Activate the test reader and set `CLINIC_DISPLAY_TEST_PASSWORD` privately in the Maven process environment. In the disposable database's `pg_hba.conf`, place `host clinic_auth_verify display_reader all scram-sha-256` before its broader trust rule and reload PostgreSQL configuration. Run `mvnw verify` with both `CLINIC_AUTH_TEST_DB_URL` and the test password. The display suite exercises the real reader login, the HTTP projection, permission denials, policy conflicts, outage handling and a blocked query timeout.
+Use the [staff integration setup](staff-authentication.md#postgresql-integration-suite) with V5 applied and temporary migration grants removed. Activate the test reader and set `CLINIC_DISPLAY_TEST_PASSWORD` privately in the Maven process environment. In the disposable database's `pg_hba.conf`, place `host clinic_auth_verify display_reader all scram-sha-256` before its broader trust rule and reload PostgreSQL configuration. Run `mvnw verify` with both `CLINIC_AUTH_TEST_DB_URL` and the test password. The display suite exercises the real reader login, inactive doctor filtering, the HTTP projection, permission denials, policy conflicts, outage handling and a blocked query timeout.
 
 Use the reader login to inspect the poll query with `EXPLAIN (ANALYZE, BUFFERS)` on representative completed history and active queues. The backend performs one parameter-free view SELECT per poll. Login validation runs when a new physical connection is opened.

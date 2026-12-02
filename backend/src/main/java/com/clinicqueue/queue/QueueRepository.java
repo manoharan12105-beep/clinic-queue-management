@@ -44,13 +44,13 @@ class QueueRepository {
 
   List<DoctorSummary> doctors() {
     return jdbc.query("""
-        SELECT id, display_label FROM clinic_private.doctor ORDER BY display_label, id
+        SELECT id, display_label FROM clinic_private.doctor WHERE active ORDER BY display_label, id
         """, (row, index) -> new DoctorSummary(row.getLong("id"), row.getString("display_label")));
   }
 
-  Optional<DoctorSummary> doctor(long doctorId) {
+  Optional<DoctorSummary> activeDoctorForRegistration(long doctorId) {
     return jdbc.query("""
-        SELECT id, display_label FROM clinic_private.doctor WHERE id = :doctorId
+        SELECT id, display_label FROM clinic_private.doctor WHERE id = :doctorId AND active FOR SHARE
         """, Map.of("doctorId", doctorId),
         (row, index) -> new DoctorSummary(row.getLong("id"), row.getString("display_label")))
         .stream().findFirst();
@@ -130,10 +130,11 @@ class QueueRepository {
         });
   }
 
-  boolean lockDoctor(long doctorId) {
+  boolean lockDoctor(long doctorId, long tokenVersion) {
     return !jdbc.queryForList("""
-        SELECT id FROM clinic_private.doctor WHERE id = :doctorId FOR NO KEY UPDATE
-        """, Map.of("doctorId", doctorId), Long.class).isEmpty();
+        SELECT id FROM clinic_private.doctor
+        WHERE id = :doctorId AND active AND token_version = :tokenVersion FOR NO KEY UPDATE
+        """, Map.of("doctorId", doctorId, "tokenVersion", tokenVersion), Long.class).isEmpty();
   }
 
   boolean hasEarlierUnfinished(long doctorId, LocalDate date) {

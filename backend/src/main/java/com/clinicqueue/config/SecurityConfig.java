@@ -39,6 +39,13 @@ class SecurityConfig {
     source.registerCorsConfiguration("/api/health", cors(origins, "GET", List.of()));
     source.registerCorsConfiguration("/api/public/queue", cors(origins, "GET", List.of("Authorization")));
     source.registerCorsConfiguration("/api/auth/login", cors(origins, "POST", List.of("Content-Type")));
+    source.registerCorsConfiguration("/api/admin/doctors",
+        cors(origins, List.of("GET", "POST"), List.of("Authorization", "Content-Type")));
+    source.registerCorsConfiguration("/api/admin/doctors/{id}",
+        cors(origins, List.of("GET", "PATCH"), List.of("Authorization", "Content-Type")));
+    source.registerCorsConfiguration("/api/admin/doctors/{id}/status",
+        cors(origins, "PATCH", List.of("Authorization", "Content-Type")));
+    source.registerCorsConfiguration("/api/admin/doctors/{id}/visit-history", cors(origins, "GET", List.of("Authorization")));
     source.registerCorsConfiguration("/api/front-desk/doctors", cors(origins, "GET", List.of("Authorization")));
     source.registerCorsConfiguration("/api/front-desk/visits",
         cors(origins, "POST", List.of("Authorization", "Content-Type")));
@@ -80,6 +87,10 @@ class SecurityConfig {
                 writeError(json, response, 403, new ApiError("FORBIDDEN", "Access is denied."))))
         .authorizeHttpRequests(config -> config
             .requestMatchers(health, login, publicQueue).permitAll()
+            .requestMatchers(HttpMethod.GET, "/api/admin/doctors", "/api/admin/doctors/{id}",
+                "/api/admin/doctors/{id}/visit-history").hasRole("ADMIN")
+            .requestMatchers(HttpMethod.POST, "/api/admin/doctors").hasRole("ADMIN")
+            .requestMatchers(HttpMethod.PATCH, "/api/admin/doctors/{id}", "/api/admin/doctors/{id}/status").hasRole("ADMIN")
             .requestMatchers(HttpMethod.GET, "/api/front-desk/doctors", "/api/front-desk/visits/today")
                 .hasRole("FRONT_DESK")
             .requestMatchers(HttpMethod.POST, "/api/front-desk/visits").hasRole("FRONT_DESK")
@@ -91,9 +102,13 @@ class SecurityConfig {
   }
 
   private CorsConfiguration cors(List<String> origins, String method, List<String> headers) {
+    return cors(origins, List.of(method), headers);
+  }
+
+  private CorsConfiguration cors(List<String> origins, List<String> methods, List<String> headers) {
     CorsConfiguration configuration = new CorsConfiguration();
     configuration.setAllowedOrigins(origins);
-    configuration.setAllowedMethods(List.of(method));
+    configuration.setAllowedMethods(methods);
     configuration.setAllowedHeaders(headers);
     return configuration;
   }

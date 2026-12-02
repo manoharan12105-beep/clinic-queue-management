@@ -28,7 +28,8 @@ class FrontDeskQueueService {
   public Registration register(RegistrationRequest request) {
     var registeredAt = time.now();
     var date = time.dateAt(registeredAt);
-    var doctor = queues.doctor(request.doctorId()).orElseThrow(() -> new QueueFailure(DOCTOR_NOT_FOUND));
+    var doctor = queues.activeDoctorForRegistration(request.doctorId())
+        .orElseThrow(() -> new QueueFailure(DOCTOR_NOT_FOUND));
     int number = queues.allocateNumber(doctor.doctorId(), date);
     long visitId = queues.insertVisit(doctor.doctorId(), date, number, registeredAt);
     queues.insertDetails(visitId, request);

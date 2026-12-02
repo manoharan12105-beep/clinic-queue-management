@@ -13,9 +13,11 @@ import org.springframework.stereotype.Component;
 @Component
 public class StaffJwtAuthentication implements Converter<Jwt, AbstractAuthenticationToken> {
   private final StaffAccountRepository accounts;
+  private final DoctorAccountAccess doctors;
 
-  StaffJwtAuthentication(StaffAccountRepository accounts) {
+  StaffJwtAuthentication(StaffAccountRepository accounts, DoctorAccountAccess doctors) {
     this.accounts = accounts;
+    this.doctors = doctors;
   }
 
   @Override
@@ -24,6 +26,7 @@ public class StaffJwtAuthentication implements Converter<Jwt, AbstractAuthentica
     StaffPrincipal current;
     try {
       current = accounts.findCurrentPrincipal(claimed.accountId())
+          .flatMap(doctors::activePrincipal)
           .filter(claimed::equals)
           .orElseThrow(this::invalidToken);
     } catch (DataAccessException unavailable) {
@@ -42,11 +45,15 @@ public class StaffJwtAuthentication implements Converter<Jwt, AbstractAuthentica
       long accountId = Long.parseLong(subject);
       StaffRole role = StaffRole.valueOf(roleName);
       Object claim = jwt.getClaims().get("doctor_id");
-      if (role == StaffRole.FRONT_DESK && !jwt.getClaims().containsKey("doctor_id")) {
+      boolean hasVersion = jwt.getClaims().containsKey("doctor_token_version");
+      Object version = jwt.getClaims().get("doctor_token_version");
+      if (role != StaffRole.DOCTOR && !jwt.getClaims().containsKey("doctor_id") && !hasVersion) {
         return new StaffPrincipal(accountId, role, null);
       }
-      if (role == StaffRole.DOCTOR && (claim instanceof Integer || claim instanceof Long)) {
-        return new StaffPrincipal(accountId, role, ((Number) claim).longValue());
+      if (role == StaffRole.DOCTOR && (claim instanceof Integer || claim instanceof Long)
+          && (!hasVersion || version instanceof Integer || version instanceof Long)) {
+        return new StaffPrincipal(accountId, role, ((Number) claim).longValue(),
+            hasVersion ? ((Number) version).longValue() : 0);
       }
     } catch (IllegalArgumentException invalid) {
       throw invalidToken();
