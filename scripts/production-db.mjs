@@ -9,6 +9,8 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const disposable = 'postgres:5432/clinic_verify';
 const tls = 'sslmode=verify-full&sslrootcert=/run/clinic-ca/root.crt';
 const targetPattern = /^[a-z0-9-]+(?:\.[a-z0-9-]+)*:[1-9][0-9]{0,4}\/[A-Za-z0-9_]+$/;
+const requiredBackendSettings = ['CLINIC_DB_URL', 'CLINIC_DB_USER', 'CLINIC_DB_PASSWORD',
+  'CLINIC_DISPLAY_DB_URL', 'CLINIC_DISPLAY_DB_PASSWORD', 'CLINIC_JWT_SECRET_BASE64'];
 
 class DatabaseCheckError extends Error {}
 
@@ -22,6 +24,17 @@ function docker(args, failure, env = process.env) {
   return result.stdout;
 }
 
+function requireLocalDocker() {
+  let endpoint = !process.env.DOCKER_CONTEXT && process.env.DOCKER_HOST;
+  if (!endpoint) {
+    const context = docker(['context', 'show'], 'Could not resolve the active Docker context.').trim();
+    endpoint = docker(['context', 'inspect', '--format', '{{.Endpoints.docker.Host}}', context],
+      'Could not inspect the active Docker context.').trim();
+  }
+  requireCheck(endpoint.startsWith('unix:///') || endpoint.startsWith('npipe:////./pipe/'),
+    'Synthetic writes require a local Docker socket or Windows named pipe.');
+}
+
 function databaseTarget(url) {
   const [address, options, ...extra] = String(url ?? '').split('?');
   const target = address.slice('jdbc:postgresql://'.length);
@@ -32,11 +45,33 @@ function databaseTarget(url) {
   return target;
 }
 
+function readMigrationSettings(file, staffUrl, integration) {
+  let contents;
+  try {
+    contents = readFileSync(resolve(root, file), 'utf8');
+  } catch {
+    throw new DatabaseCheckError('The Flyway env file is missing or unreadable.');
+  }
+  const lines = contents.split(/\r?\n/).filter((line) => line.trim() && !line.trimStart().startsWith('#'));
+  requireCheck(lines.length === 3 && ['URL', 'USER', 'PASSWORD'].every((key) =>
+    lines.filter((line) => line.startsWith(`FLYWAY_${key}=`) && line.slice(`FLYWAY_${key}=`.length).trim()).length === 1),
+  'The Flyway env file must contain one literal assignment each for FLYWAY_URL, FLYWAY_USER and FLYWAY_PASSWORD.');
+  const migration = Object.fromEntries(lines.map((line) => {
+    const separator = line.indexOf('=');
+    return [line.slice(0, separator), line.slice(separator + 1)];
+  }));
+  requireCheck(!integration || migration.FLYWAY_USER === 'clinic_migrator',
+    'The disposable integration workflow requires Flyway to use clinic_migrator.');
+  databaseTarget(migration.FLYWAY_URL);
+  requireCheck(migration.FLYWAY_URL === staffUrl, 'The Flyway target or TLS settings differ from the staff database settings.');
+  return migration;
+}
+
 async function main() {
   const { values, positionals } = parseArgs({ allowPositionals: true, options: {
     project: { type: 'string', default: 'clinic-rehearsal' },
     'env-file': { type: 'string', default: '.env.production-like' },
-    'migration-file': { type: 'string', default: '.env.migration' },
+    'migration-file': { type: 'string' },
     'expected-external': { type: 'string' },
     'tls-override': { type: 'string' },
     'ca-file': { type: 'string' },
@@ -45,18 +80,20 @@ async function main() {
   requireCheck(positionals.length <= 1 && ['preflight', 'start-db', 'start', 'migrate', 'validate', 'confirm-writes'].includes(action),
     'Choose preflight, start-db, start, migrate, validate or confirm-writes.');
   const external = values['expected-external'];
+  const integration = external === undefined;
   requireCheck(external === undefined || (targetPattern.exec(external)?.[0] === external
     && !/^(postgres|localhost|127\.[^:]*):/.test(external)), 'Invalid expected external database target.');
   const compose = ['compose', '-p', values.project, '--env-file', values['env-file'], '-f', 'compose.production.yaml'];
-  if (external === undefined) compose.push('--profile', 'integration');
-  requireCheck(external !== undefined || (!values['tls-override'] && !values['ca-file']),
+  if (integration) compose.push('--profile', 'integration');
+  requireCheck(!integration || (!values['tls-override'] && !values['ca-file']),
     'External TLS options are unavailable for the disposable integration database.');
   if (values['tls-override']) compose.push('-f', values['tls-override']);
   const model = JSON.parse(docker([...compose, 'config', '--format', 'json'], 'Compose configuration could not be resolved.'));
   const environment = model.services.backend.environment;
-  requireCheck(Object.keys(environment).every((name) => ['CLINIC_DB_URL', 'CLINIC_DB_USER', 'CLINIC_DB_PASSWORD',
-    'CLINIC_DISPLAY_DB_URL', 'CLINIC_DISPLAY_DB_PASSWORD', 'CLINIC_JWT_SECRET_BASE64', 'LOG_LEVEL'].includes(name)),
+  requireCheck(Object.keys(environment).every((name) => requiredBackendSettings.includes(name) || name === 'LOG_LEVEL'),
   'The backend has unrecognized environment settings. Keep the TLS override limited to the CA mount.');
+  requireCheck(requiredBackendSettings.every((name) => typeof environment[name] === 'string' && environment[name].trim()),
+    'Required backend database or JWT settings are missing or blank.');
   const staff = databaseTarget(environment.CLINIC_DB_URL);
   const display = databaseTarget(environment.CLINIC_DISPLAY_DB_URL);
   console.log(`Effective staff target: ${staff}`);
@@ -64,10 +101,12 @@ async function main() {
   requireCheck(staff === display && staff === (external ?? disposable), 'Database target mismatch. Check shell overrides and the selected env file.');
   requireCheck(environment.CLINIC_DB_URL === environment.CLINIC_DISPLAY_DB_URL,
     'Staff and display connections must use the same target and TLS settings.');
-  if (external === undefined) {
+  if (integration) {
+    requireCheck(environment.CLINIC_DB_USER === 'clinic_app',
+      'The disposable integration workflow requires the effective staff database user to be clinic_app. Check shell overrides.');
     const postgres = model.services.postgres;
     requireCheck(postgres?.environment.POSTGRES_DB === 'clinic_verify' && postgres.environment.POSTGRES_USER === 'postgres'
-      && postgres.environment.POSTGRES_PASSWORD && !postgres.ports?.length
+      && postgres.environment.POSTGRES_PASSWORD?.trim() && !postgres.ports?.length
       && environment.CLINIC_DB_URL === `jdbc:postgresql://${disposable}`,
     'The disposable integration service must use the documented database, administrator and private port.');
     console.log('Target class: disposable Compose integration database.');
@@ -76,8 +115,14 @@ async function main() {
     console.log('Target class: explicitly named external database. Synthetic writes are disabled.');
   }
 
-  if (action === 'preflight') return;
-  requireCheck(external === undefined || ['start', 'validate'].includes(action), 'This action requires the disposable integration database.');
+  requireCheck(integration || ['preflight', 'start', 'validate'].includes(action), 'This action requires the disposable integration database.');
+  const checkMigration = ['migrate', 'validate'].includes(action) || (action === 'preflight' && values['migration-file'] !== undefined);
+  const migration = checkMigration
+    ? readMigrationSettings(values['migration-file'] ?? '.env.migration', environment.CLINIC_DB_URL, integration) : null;
+  if (action === 'preflight') {
+    if (migration) console.log('Flyway role and target passed preflight.');
+    return;
+  }
 
   if (action === 'start' || action === 'start-db') {
     const services = action === 'start' ? ['--build', 'backend', 'frontend'] : ['postgres'];
@@ -86,10 +131,11 @@ async function main() {
     return;
   }
 
+  if (action === 'confirm-writes') requireLocalDocker();
   const id = (service) => docker([...compose, 'ps', '--no-trunc', '-q', service], 'Could not inspect running services.').trim();
   const backend = id('backend');
   const network = model.networks.database.name;
-  if (external === undefined) {
+  if (integration) {
     const postgres = id('postgres');
     const peers = JSON.parse(docker(['network', 'inspect', '--format', '{{json .Containers}}', network],
       'Could not inspect the integration database network.'));
@@ -99,9 +145,10 @@ async function main() {
   }
   requireCheck(action !== 'validate' || backend, 'Start the checked backend before release validation.');
   if (backend) {
-    const urls = docker([...compose, 'exec', '-T', 'backend', 'printenv', 'CLINIC_DB_URL', 'CLINIC_DISPLAY_DB_URL'],
-      'Could not read the running backend database settings.').trim().split(/\r?\n/);
-    requireCheck(urls.length === 2 && urls[0] === environment.CLINIC_DB_URL && urls[1] === environment.CLINIC_DISPLAY_DB_URL,
+    const settings = ['CLINIC_DB_URL', 'CLINIC_DISPLAY_DB_URL', 'CLINIC_DB_USER'];
+    const running = docker([...compose, 'exec', '-T', 'backend', 'printenv', ...settings],
+      'Could not read the running backend database settings.').replace(/\r?\n$/, '').split(/\r?\n/);
+    requireCheck(running.length === settings.length && settings.every((name, index) => running[index] === environment[name]),
       'The running backend has different database settings. Recreate it using the checked configuration.');
   }
 
@@ -124,18 +171,7 @@ async function main() {
     return;
   }
 
-  const lines = readFileSync(resolve(root, values['migration-file']), 'utf8')
-    .split(/\r?\n/).filter((line) => line.trim() && !line.trimStart().startsWith('#'));
-  requireCheck(lines.length === 3 && ['URL', 'USER', 'PASSWORD'].every((key) =>
-    lines.filter((line) => line.startsWith(`FLYWAY_${key}=`) && line.length > `FLYWAY_${key}=`.length).length === 1),
-  'The Flyway env file must contain one literal assignment each for FLYWAY_URL, FLYWAY_USER and FLYWAY_PASSWORD.');
-  const migration = Object.fromEntries(lines.map((line) => {
-    const separator = line.indexOf('=');
-    return [line.slice(0, separator), line.slice(separator + 1)];
-  }));
   const migrationUrl = migration.FLYWAY_URL;
-  requireCheck(databaseTarget(migrationUrl) === staff && migrationUrl === environment.CLINIC_DB_URL,
-    'The Flyway target or TLS settings differ from the staff database settings.');
   const goal = action === 'migrate' ? 'flyway:migrate' : 'flyway:validate';
   const mounts = [];
   if (migrationUrl.endsWith(`?${tls}`)) {

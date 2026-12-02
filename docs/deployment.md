@@ -15,7 +15,7 @@ The backend build runs the Maven Wrapper with Java 21 and packages the JAR. The 
 
 NGINX serves direct SPA routes and refreshes through `index.html`, with revalidation. Missing assets under `/assets/` return 404 and generated fingerprinted assets are cacheable. `/api` and `/api/...` reach Spring with the original path and query. NGINX preserves application responses, including status, content type and `Cache-Control: no-store`. It replaces the forwarded protocol and client address, derives an explicit port from the browser-facing Host header, and clears client-supplied forwarded host, prefix and standard `Forwarded` headers. Spring uses the forwarded port for same-origin requests through custom host ports. Compose publishes NGINX on loopback. Spring and PostgreSQL have no published ports.
 
-The internal `proxy` bridge contains NGINX and Spring. Tomcat honors forwarded headers only when the TCP peer is NGINX at `172.30.82.2`. The edge network serves NGINX ingress and the database network serves Spring's PostgreSQL connection. Keep other services off the proxy bridge. If `172.30.82.0/29` overlaps an existing network, select a free subnet and update both the Compose NGINX address and the Spring production proxy matcher together. Run one rehearsal stack per engine with the supplied subnet.
+The internal `proxy` bridge contains NGINX and Spring. NGINX reserves `172.30.82.2` inside `172.30.82.0/29`. Docker assigns Spring an address from `172.30.82.4/30`, so Spring can join first without taking NGINX's address. Tomcat honors forwarded headers only from `172.30.82.2`. The edge network serves NGINX ingress and the database network serves Spring's PostgreSQL connection. Keep other services off the proxy bridge. If the subnet overlaps an existing network, update the subnet, dynamic range, NGINX address and Tomcat matcher together. Use one rehearsal stack per engine with the supplied subnet. If an earlier rehearsal created the proxy bridge, bring that project down normally to remove the old bridge and preserve its database volume.
 
 ## Configure the rehearsal
 
@@ -24,7 +24,7 @@ Create an ignored `.env.production-like` with the fields below. Use disposable c
 | Variable | Value or purpose |
 | --- | --- |
 | `CLINIC_DB_URL` | Staff JDBC URL. For the isolated profile use `jdbc:postgresql://postgres:5432/clinic_verify`. |
-| `CLINIC_DB_USER` | Staff database username. Defaults to `clinic_app`. |
+| `CLINIC_DB_USER` | Staff database username. The disposable workflow requires the effective value `clinic_app`, which is the default. |
 | `CLINIC_DB_PASSWORD` | Password for the staff database role. |
 | `CLINIC_DISPLAY_DB_URL` | Separate display JDBC setting. Use the same clinic database as the staff URL. |
 | `CLINIC_DISPLAY_DB_PASSWORD` | Dedicated display password. The application fixes the display username to `display_reader`. |
@@ -39,10 +39,19 @@ For an approved external database using verified TLS, configure both JDBC URLs w
 
 ## Prepare the disposable database and start
 
-Use a fresh project and volume. These PowerShell examples use `clinic-rehearsal`. If you choose another project or env file, pass the same `--project` and `--env-file` to the script and adjust `$stack`. The `start-db` and `start` actions rerun preflight before calling Compose. Both staff and display must resolve to the exact disposable JDBC target. Stop if any check fails.
+Use a fresh project and volume. These PowerShell examples use `clinic-rehearsal`. On Windows with Docker Desktop, check the selected local Linux engine first. If you choose another project or env file, pass the same `--project` and `--env-file` to the script and adjust `$stack`. The `start-db` and `start` actions rerun preflight before calling Compose. Both staff and display must resolve to the exact disposable database. An exported `CLINIC_DB_USER` that resolves to any other role fails even when the env file names `clinic_app`. Stop if any check fails.
 
 ```powershell
+$env:DOCKER_CONTEXT = 'desktop-linux' # Docker Desktop on Windows
+docker info --format '{{.OSType}} {{.ServerVersion}}'
+if ($LASTEXITCODE -ne 0) { throw 'Linux Docker engine is unavailable' }
 $stack = @('-p', 'clinic-rehearsal', '--env-file', '.env.production-like', '-f', 'compose.production.yaml', '--profile', 'integration')
+docker compose @stack config -q
+if ($LASTEXITCODE -ne 0) { throw 'Invalid Compose configuration' }
+node --test scripts/production-db.test.mjs
+if ($LASTEXITCODE -ne 0) { throw 'Production preflight tests failed' }
+node scripts/production-db.mjs preflight
+if ($LASTEXITCODE -ne 0) { throw 'Database target or identity preflight failed' }
 node scripts/production-db.mjs start-db
 if ($LASTEXITCODE -ne 0) { throw 'Database startup preflight failed' }
 Get-Content -Raw backend/database/bootstrap.sql |
@@ -51,9 +60,11 @@ if ($LASTEXITCODE -ne 0) { throw 'Database bootstrap failed' }
 docker compose @stack exec postgres psql -X -U postgres -d clinic_verify
 ```
 
-In psql, set distinct passwords with `\password clinic_app` and `\password clinic_migrator`. Use the same staff password in the app configuration. Put `FLYWAY_URL`, `FLYWAY_USER=clinic_migrator` and `FLYWAY_PASSWORD` in a separate ignored `.env.migration` for the one-use container. Use `jdbc:postgresql://postgres:5432/clinic_verify` as the migration URL. Use literal `KEY=value` lines without quotes or interpolation. The script checks Flyway's URL against the Compose staff URL and suppresses raw Flyway output because diagnostics can include connection details.
+In psql, set distinct passwords with `\password clinic_app` and `\password clinic_migrator`. Use the same staff password in the app configuration. Put `FLYWAY_URL`, `FLYWAY_USER=clinic_migrator` and `FLYWAY_PASSWORD` in a separate ignored `.env.migration` for the one-use container. Use `jdbc:postgresql://postgres:5432/clinic_verify` as the migration URL. Use literal `KEY=value` lines without quotes or interpolation. Before launching Flyway, the script checks the file's role and target. It passes the validated file values to Docker even if a `FLYWAY_*` variable is exported in the shell. Raw Flyway diagnostics stay out of the command output.
 
 ```powershell
+node scripts/production-db.mjs preflight --migration-file .env.migration
+if ($LASTEXITCODE -ne 0) { throw 'Flyway target or identity preflight failed' }
 docker build --target build -t clinic-migration:local ./backend
 if ($LASTEXITCODE -ne 0) { throw 'Migration image build failed' }
 Get-Content -Raw backend/database/prepare-display-migration.sql |
@@ -109,7 +120,31 @@ Compose checks the Spring listening socket and the NGINX frontend shell. Run the
 
 The HTTP script signs in to obtain a token in memory, then requires HTTP 200 from the authenticated, read-only doctor directory. It independently requires HTTP 200 from the anonymous display, JSON with `Cache-Control: no-store`, and exactly `doctors` containing rows with `doctorId`, `doctorLabel`, `currentNumber` and at most three `upcomingNumbers`. Extra fields, including patient names, ages, mobile numbers and visit identifiers, fail readiness. Credentials, JWTs and response bodies are omitted from output. HTTP failures and unexpected responses return a nonzero exit code. HTTP 409 `QUEUE_POLICY_PENDING` reports a policy pause and leaves the release check failed. HTTP 503 `DISPLAY_UNAVAILABLE` points to the display connection or view permissions. Review the open policy with the clinic before proceeding if the display is paused.
 
-For the separate synthetic write rehearsal, rerun `node scripts/production-db.mjs confirm-writes` and proceed only on success with the printed address. The command checks the running backend's database settings and the local integration network, then asks you to type the project and database target. If you change the stack, re-run confirmation. Open and refresh `/front-desk`, `/doctor` and `/display`, verify role enforcement, register a synthetic visit, call it and complete it, and observe the display update. Rerun the public response check while synthetic visits exist. Use a dedicated test doctor and distinct synthetic details.
+For the separate synthetic write rehearsal, rerun `node scripts/production-db.mjs confirm-writes` and proceed only on success with the printed address. The command requires a local Docker socket or Windows named pipe so that the printed loopback address refers to this host. It checks the running backend's staff role and both database targets against the Compose configuration, verifies the local integration network, then asks you to type the project and database target. The display login remains `display_reader`. If you change the stack, re-run confirmation. Open and refresh `/front-desk`, `/doctor` and `/display`, verify role enforcement, register a synthetic visit, call it and complete it, and observe the display update. Rerun the public response check while synthetic visits exist. Use a dedicated test doctor and distinct synthetic details.
+
+## Verify proxy allocation and replacement
+
+On the running disposable stack, inspect the proxy bridge and verify the API through the published NGINX port before and after replacing Spring. NGINX should own `172.30.82.2/29`. Spring's address should be inside the dynamic range and may change when its container is replaced.
+
+```powershell
+$proxy = 'clinic-rehearsal_proxy'
+docker network inspect $proxy --format '{{range .Containers}}{{println .Name .IPv4Address}}{{end}}'
+$binding = docker compose @stack port frontend 8080
+if ($binding -notmatch '^127\.0\.0\.1:\d+$') { throw 'Unexpected NGINX port binding' }
+curl.exe --fail --silent --show-error "http://$binding/api/health"
+if ($LASTEXITCODE -ne 0) { throw 'NGINX proxy check failed' }
+
+node scripts/production-db.mjs preflight
+if ($LASTEXITCODE -ne 0) { throw 'Database target or identity preflight failed' }
+docker compose @stack up -d --no-deps --force-recreate --wait backend
+if ($LASTEXITCODE -ne 0) { throw 'Backend replacement failed' }
+
+docker network inspect $proxy --format '{{range .Containers}}{{println .Name .IPv4Address}}{{end}}'
+curl.exe --fail --silent --show-error --retry 8 --retry-delay 1 "http://$binding/api/health"
+if ($LASTEXITCODE -ne 0) { throw 'NGINX could not reach the replacement backend' }
+```
+
+If you use a different project name, adjust `$proxy` and pass `--project` to the preflight. Run release readiness again after the replacement check.
 
 ## Logs, restart, configuration and shutdown
 

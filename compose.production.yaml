@@ -76,6 +76,7 @@ networks:
     ipam:
       config:
         - subnet: 172.30.82.0/29
+          ip_range: 172.30.82.4/30
   database:
 
 volumes:
