@@ -166,6 +166,12 @@ describe('Public display board', () => {
       expect(screen.queryByText('104')).toBeNull();
       expect(screen.queryByText('Synthetic backend detail')).toBeNull();
       if (status === 409) {
+        const notice = within(screen.getByRole('region', { name: 'Queue display paused' }));
+        expect(notice.getByText(/An earlier clinic day has unfinished visits/).closest('[lang]').lang).toBe('en');
+        expect(notice.getByRole('heading', { name: 'வரிசைக் காட்சி தற்காலிகமாக நிறுத்தப்பட்டுள்ளது' })
+          .closest('[lang]').lang).toBe('ta');
+        expect(notice.getByText(/முந்தைய நாள் முடிக்கப்படாத நோயாளர் வருகைகள் உள்ளன/)).toBeTruthy();
+        expect(screen.queryByText('Dr. Rao')).toBeNull();
         expect(screen.queryByText(/Last updated/)).toBeNull();
       } else {
         expect(screen.getByText('Trying to reconnect automatically.')).toBeTruthy();
@@ -174,6 +180,7 @@ describe('Public display board', () => {
 
       await advance(retryDelay);
       expect(screen.getByRole('status').textContent).toBe('Live');
+      expect(screen.queryByRole('region', { name: 'Queue display paused' })).toBeNull();
       expect(screen.getByText('106')).toBeTruthy();
       expect(screen.queryByText('104')).toBeNull();
     });

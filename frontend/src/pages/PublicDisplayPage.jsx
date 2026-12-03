@@ -13,10 +13,7 @@ const feedStates = {
     title: 'No doctor queues to display',
     message: 'Queues will appear here when available.',
   },
-  paused: {
-    label: 'Paused',
-    title: 'Queue display paused',
-  },
+  paused: { label: 'Paused' },
   unavailable: {
     label: 'Unavailable',
     title: 'Queue display unavailable',
@@ -55,6 +52,17 @@ export function PublicDisplayPage() {
           <div className="public-display__board">
             {snapshot.doctors.map((doctor) => <PublicDoctorCard key={doctor.doctorId} doctor={doctor} />)}
           </div>
+        ) : boardState === 'paused' ? (
+          <section className="public-display__pause" aria-labelledby="public-queue-paused">
+            <div lang="en">
+              <h2 id="public-queue-paused">Queue display paused</h2>
+              <p>An earlier clinic day has unfinished visits. Live queue information is temporarily unavailable.</p>
+            </div>
+            <div lang="ta">
+              <h2>வரிசைக் காட்சி தற்காலிகமாக நிறுத்தப்பட்டுள்ளது</h2>
+              <p>முந்தைய நாள் முடிக்கப்படாத நோயாளர் வருகைகள் உள்ளன. நேரடி வரிசைத் தகவல் தற்காலிகமாகக் கிடைக்கவில்லை.</p>
+            </div>
+          </section>
         ) : (
           <section className="public-display__notice" aria-labelledby="public-queue-notice">
             <h2 id="public-queue-notice">{feed.title}</h2>
